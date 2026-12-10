@@ -129,7 +129,7 @@
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); dayIdx = i; draw(); });
         return b;
       }));
-      const grid = ui.dayGrid({ days: [day], items: agenda, slots, selectedSlotId: selectedId, onPick: (s) => { selectedId = s.id; draw(); onPick(s); } });
+      const grid = ui.dayGrid({ days: [day], items: agenda, slots, drop: true, selectedSlotId: selectedId, onPick: (s) => { selectedId = s.id; draw(); onPick(s); } });
       wrap.replaceChildren(
         h('div', { class: 'cc-book-head' },
           h('span', null, 'Pick a time you’re both free'),

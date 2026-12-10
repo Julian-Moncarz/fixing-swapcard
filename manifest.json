@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Calmer Card",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "A calmer Swapcard: one calendar, one inbox, profiles that open in place.",
   "minimum_chrome_version": "111",
   "icons": {
@@ -25,6 +25,8 @@
         "src/drawer.js",
         "src/inbox.js",
         "src/booking.js",
+        "src/findfree.js",
+        "src/dragmove.js",
         "src/feedback.js",
         "src/boot.js"
       ],

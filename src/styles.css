@@ -170,6 +170,45 @@ html.cc-dayview [class*="desktop-date-header__DayCell-sc-"]:not(.cc-day-off) { f
 .cc-own-session:hover .cc-own-x, .cc-own-x:focus-visible { opacity: 1; }
 .cc-own-session:hover [class*="item__ActionIcon-sc-"] { visibility: hidden; }
 .cc-own-x:hover { background: var(--cc-danger-container); color: var(--cc-danger); box-shadow: 0 0 0 1px var(--cc-danger); }
+/* Armed: the ✕ has become its own question ("Cancel meeting?"); the next click answers yes. */
+.cc-own-x.cc-own-x-armed {
+  opacity: 1; width: auto; padding: 0 8px; border-radius: 10px; font: 600 11px/20px var(--cc-font); white-space: nowrap;
+  background: var(--cc-danger-container); color: var(--cc-danger); box-shadow: 0 0 0 1px var(--cc-danger);
+}
+/* Drag a meeting to another time: the slots it could go to, a tip by the pointer, the question. */
+html.cc-moving, html.cc-moving * { cursor: grabbing !important; user-select: none !important; }
+.cc-mv-layer { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.cc-mv-target {
+  position: absolute; left: 3px; right: 3px; box-sizing: border-box; border-radius: 6px;
+  border: 1.5px dashed var(--cc-success); background: rgba(16, 185, 129, .10);
+}
+.cc-mv-target.cc-mv-hot { border-style: solid; border-width: 2px; background: rgba(16, 185, 129, .32); }
+.cc-mv-tip {
+  position: fixed; z-index: calc(var(--cc-z-modal) + 12); pointer-events: none; white-space: nowrap;
+  font: 600 12px var(--cc-font); color: #fff; background: var(--cc-text); padding: 4px 8px; border-radius: 6px;
+}
+.cc-mv-tip[hidden], .cc-ff-bar[hidden], .cc-ff-panel[hidden] { display: none; }
+.cc-mv-pop {
+  position: fixed; z-index: calc(var(--cc-z-modal) + 11); width: 260px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  font: 500 14px/1.35 var(--cc-font); color: var(--cc-text);
+  background: var(--cc-bg); border: 1px solid var(--cc-outline); border-radius: var(--cc-radius-md); box-shadow: var(--cc-shadow-lg);
+}
+.cc-mv-pop:not(.cc-ff-offer) { width: 300px; box-sizing: border-box; }
+/* Attendees page: "people free when you are" bar and its calendar. */
+.cc-ff-bar {
+  position: fixed; left: 16px; bottom: 16px; z-index: var(--cc-z-modal); display: flex; align-items: center; gap: 8px;
+  font: 500 13px var(--cc-font); color: var(--cc-text); padding: 6px 8px; border-radius: 999px;
+  background: var(--cc-bg); border: 1px solid var(--cc-outline); box-shadow: var(--cc-shadow-lg);
+}
+.cc-ff-label { padding-left: 8px; }
+.cc-ff-panel {
+  position: fixed; left: 16px; bottom: 68px; z-index: var(--cc-z-modal); width: 400px; max-width: calc(100vw - 32px); margin: 0; padding: 12px; box-sizing: border-box;
+  background: var(--cc-bg); border: 1px solid var(--cc-outline); border-radius: var(--cc-radius-md); box-shadow: var(--cc-shadow-lg);
+}
+.cc-ff-panel .cc-book-scroll { max-height: min(340px, calc(100vh - 260px)); }
+.cc-grid-item.cc-own-session { overflow: visible; }
+.cc-grid-item .cc-own-x { top: 1px; right: 1px; width: 16px; height: 16px; line-height: 16px; font-size: 10px; }
+.cc-grid-item .cc-own-x.cc-own-x-armed { width: auto; height: 20px; line-height: 20px; }
 /* The My profile / My contacts / My schedule / My bookmarks picker above the calendar
    (profile and contacts are still in the avatar menu). */
 html.cc-page-my-schedule :is([class*="content__Inner-sc-"] > [class*="base__Wrapper-sc-"], [class*="content__Inner-sc-"] > main > [class*="base__Wrapper-sc-"]) { display: none !important; }

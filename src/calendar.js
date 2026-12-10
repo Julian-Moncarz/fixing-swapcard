@@ -350,12 +350,31 @@
   // ✕ on sessions you're registered for: hover one of your own blocks to leave it (with Undo).
   const decorateOwnBlocks = (col) => {
     for (const b of col.querySelectorAll(`:scope > ${sc('timeline-block__BlockWrapper')}`)) {
+      // React reuses a block for another meeting or session when the day changes, so a ✕ made
+      // for the old one must go, or it would act on something no longer shown here.
+      const old = b.querySelector('.cc-own-x');
+      if (old) {
+        const la = b.querySelector('a[href*="/meeting/"], a[href*="/planning/"]');
+        const cur = la && (la.getAttribute('href').match(/\/(?:meeting|planning)\/([^/?#]+)/) || [])[1];
+        if (cur && old.dataset.ccDropId === cur) continue;
+        old.remove();
+      }
+      // A 1:1: ✕ cancels or declines it, after a second click (it reaches the other person).
+      const ma = b.querySelector('a[href*="/meeting/"]');
+      const mid = ma && (ma.getAttribute('href').match(/\/meeting\/([^/?#]+)/) || [])[1];
+      if (mid) {
+        const mtitle = 'meeting with ' + (b.querySelector('[class*="item__Title-sc-"]') || ma).textContent.trim();
+        b.classList.add('cc-own-session');
+        b.append(ui.dropButton({ kind: 'meeting', id: mid, title: mtitle }));
+        continue;
+      }
       const a = b.querySelector('a[href*="/planning/"]');
-      if (!a || b.querySelector('.cc-own-x')) continue;
+      if (!a) continue;
       const id = (a.getAttribute('href').match(/\/planning\/([^/?#]+)/) || [])[1];
       if (!id) continue;
       const title = (b.querySelector('[class*="item__Title-sc-"]') || a).textContent.trim();
       const x = h('button', { type: 'button', class: 'cc-own-x', title: 'Leave this session', 'aria-label': 'Leave ' + title }, '✕');
+      x.dataset.ccDropId = id;
       x.addEventListener('click', async (e) => {
         e.preventDefault(); e.stopPropagation();
         ui.hideHoverCard();

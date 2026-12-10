@@ -152,10 +152,81 @@
     return wrap;
   };
 
+  // ---------- ✕ on something on your schedule ----------
+  // item: { kind: 'session' | 'meeting', id, title }. A session is left at once (with Undo). A
+  // meeting reaches another person, so the first click only says what will happen ("Cancel
+  // meeting?") and a second click does it. opts.onDone runs after it worked.
+  ui.dropButton = (item, opts = {}) => {
+    const x = h('button', { type: 'button', class: 'cc-own-x', title: item.kind === 'session' ? 'Leave this session' : 'Cancel or decline this meeting', 'aria-label': (item.kind === 'session' ? 'Leave ' : 'Cancel or decline ') + item.title }, '✕');
+    const restLabel = x.getAttribute('aria-label'), restTitle = x.title;
+    // calendar.js compares this with the block's current link, since React reuses blocks.
+    x.dataset.ccDropId = item.id;
+    // Holding Enter or Space must not count as the second, confirming click.
+    x.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
+    let plan = null, armedAt = 0, busy = false, timer = null;
+    const disarm = () => { plan = null; clearTimeout(timer); x.classList.remove('cc-own-x-armed'); x.textContent = '✕'; x.setAttribute('aria-label', restLabel); x.title = restTitle; };
+    // What ✕ means for this meeting, the same rules as the meeting's side panel.
+    const planFor = async () => {
+      const [m, reqs] = await Promise.all([CC.data.meeting(item.id), CC.data.requests().catch(() => [])]);
+      if (/CANCEL|DECLIN/.test(m.status || '') || /DECLIN|NOT_GOING/.test(m.myStatus || '')) return null;
+      if (m.end && m.end <= CC.now()) return { over: true };
+      const pending = m.status === 'PENDING' || m.myStatus === 'PENDING';
+      const req = (reqs || []).find((r) => r.meeting && r.meeting.id === m.id);
+      const decline = () => (req && pending ? CC.data.declineRequest(req.id) : CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'));
+      if (pending && !m.iOrganized) return { ask: 'Decline?', done: 'Declined', run: decline };
+      if (pending) return { ask: 'Cancel request?', done: 'Request cancelled', run: () => CC.data.cancelMeeting(m.id) };
+      if (m.iOrganized) return { ask: 'Cancel meeting?', done: 'Meeting cancelled', run: () => CC.data.cancelMeeting(m.id) };
+      return { ask: 'Decline meeting?', done: 'Meeting declined', run: decline };
+    };
+    x.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      ui.hideHoverCard();
+      if (busy) return;
+      try {
+        if (item.kind === 'session') {
+          busy = true; x.disabled = true;
+          const nowAttending = await CC.data.toggleSession(item.id);
+          if (!nowAttending) ui.toast(`Left “${item.title}”`, 'info', 6000, { label: 'Undo', fn: () => CC.data.toggleSession(item.id).catch((err) => ui.toast('Couldn’t undo: ' + err.message, 'error')) });
+          busy = false; x.disabled = false;
+          if (!nowAttending && opts.onDone) opts.onDone();
+          return;
+        }
+        if (!plan) {
+          busy = true;
+          const p = await planFor();
+          busy = false;
+          if (!p) { ui.toast('That meeting is already cancelled or declined.'); return; }
+          if (p.over) { ui.toast('That meeting is already over.'); return; }
+          plan = p; armedAt = Date.now();
+          x.classList.add('cc-own-x-armed'); x.textContent = p.ask;
+          // Say the whole question, with the person, to hover and to screen readers.
+          const full = `${p.ask.replace('?', '')} your ${item.title}? Click again to confirm.`;
+          x.setAttribute('aria-label', full); x.title = full;
+          timer = setTimeout(() => { if (x.isConnected) disarm(); }, 4000);
+          return;
+        }
+        // The second half of a double-click is not a confirmation.
+        if (Date.now() - armedAt < 600) return;
+        const p = plan;
+        busy = true; x.disabled = true; clearTimeout(timer);
+        await p.run();
+        ui.toast(p.done);
+        CC.emit('schedule-changed');
+        if (opts.onDone) opts.onDone();
+      } catch (err) {
+        busy = false; x.disabled = false; disarm();
+        ui.toast('Couldn’t do that: ' + (err.message || err), 'error', 6000);
+      }
+    });
+    return x;
+  };
+
   // ---------- day grid (booking calendar) ----------
   // items: [{start, end, title, kind: 'meeting'|'session'}], slots: [{id, start, end}]
   // range: optional { from, to } in minutes since midnight (otherwise fitted to the content).
-  ui.dayGrid = ({ days, items, slots, selectedSlotId, onPick, pxPerMin = 1.4, range = null }) => {
+  // selectedIds: a Set, for grids where several slots can be picked. slotVerb: the tooltip verb.
+  // drop: true puts a hover ✕ on your own upcoming meetings and sessions (ui.dropButton).
+  ui.dayGrid = ({ days, items, slots, selectedSlotId, onPick, pxPerMin = 1.4, range = null, drop = false, selectedIds = null, slotVerb = 'Book' }) => {
     const byDay = (arr, key) => arr.filter((x) => ui.dayKey(x.start) === key);
     const all = items.concat(slots);
     const mins = all.map((x) => ui.minutes(x.start));
@@ -212,6 +283,11 @@
         el.style.left = `calc(${(l * regionPct) / n}% + 4px)`;
         el.style.width = `calc(${regionPct / n}% - 6px)`;
         el.style.right = 'auto';
+        if (drop && it.id && (it.kind === 'meeting' || it.kind === 'session') && it.end > CC.now()) {
+          el.classList.add('cc-own-session');
+          // Take it out of the caller's list too, or the next redraw brings it back with a live ✕.
+          el.append(ui.dropButton(it, { onDone: () => { el.remove(); const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); } }));
+        }
       }
       const dayItems = byDay(items, day.key);
       for (const s of byDay(slots, day.key)) {
@@ -219,8 +295,8 @@
         const clash = dayItems.find((it) => it.start < s.end && it.end > s.start);
         const b = place(h('button', {
           type: 'button',
-          class: 'cc-grid-slot' + (s.id === selectedSlotId ? ' cc-selected' : '') + (clash ? ' cc-grid-clash' : ''),
-          title: 'Book ' + ui.range(s.start, s.end) + (clash ? `\nOverlaps: ${clash.title}` : ''),
+          class: 'cc-grid-slot' + (s.id === selectedSlotId || (selectedIds && selectedIds.has(s.id)) ? ' cc-selected' : '') + (clash ? ' cc-grid-clash' : ''),
+          title: slotVerb + ' ' + ui.range(s.start, s.end) + (clash ? `\nOverlaps: ${clash.title}` : ''),
         }, ui.time(s.start), clash ? h('span', { class: 'cc-clash-note' }, ' · overlaps') : null), s);
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onPick(s); });
         col.append(b);
