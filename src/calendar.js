@@ -78,7 +78,8 @@
   };
 
   // Which zone is Swapcard's calendar showing? (Its "Time zone and format" setting can switch to
-  // yours.) Compare one of your own session blocks' position with its known start time.
+  // yours.) Compare one of your own blocks' position (a session or a meeting) with its known
+  // start time. With nothing of yours on screen the last answer stands.
   const detectDisplayTz = (cols, sessions, ppm) => {
     const eventTz = CC._eventTz;
     const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -86,7 +87,7 @@
     const byId = new Map(sessions.map((s) => [s.id, s]));
     for (const col of cols) {
       for (const b of col.querySelectorAll(`:scope > ${sc('timeline-block__BlockWrapper')}`)) {
-        const id = ((b.querySelector('a[href*="/planning/"]') || {}).getAttribute?.('href') || '').match(/\/planning\/([^/?#]+)/);
+        const id = ((b.querySelector('a[href*="/planning/"], a[href*="/meeting/"]') || {}).getAttribute?.('href') || '').match(/\/(?:planning|meeting)\/([^/?#]+)/);
         const s = id && byId.get(id[1]);
         const top = parseFloat(b.style.top);
         if (!s || isNaN(top)) continue;
@@ -97,10 +98,21 @@
     }
   };
 
+  // Every date the event runs on (sampled twice a day, so no date is skipped in any zone).
+  const eventDates = (ev) => {
+    const a = ev && ev.beginsAt && new Date(ev.beginsAt), b = ev && ev.endsAt && new Date(ev.endsAt);
+    if (!a || !b || isNaN(a) || isNaN(b) || b < a) return [];
+    const out = [a, b];
+    for (let t = +a + 12 * 3600e3, n = 0; t < +b && n < 60; t += 12 * 3600e3, n++) out.push(new Date(t));
+    return out;
+  };
+
   // Map each day column to a date key using the header's day-of-month numbers.
-  const columnDays = (sessions, cols = [], agenda = []) => {
+  // extra: other dates the event has (its own range, your 1:1 slots), so a day with no sessions
+  // on it (networking only) still gets its date, and with it the availability controls.
+  const columnDays = (sessions, cols = [], agenda = [], extra = []) => {
     const cells = CC.$$(sc('desktop-date-header__DayCell'));
-    const keys = [...new Set(sessions.map((s) => ui.dayKey(s.start)))].sort();
+    const keys = [...new Set([...sessions, ...agenda].map((s) => ui.dayKey(s.start)).concat(extra.map((d) => ui.dayKey(d))))].sort();
     const byHeader = cells.map((cell) => {
       const num = (cell.textContent.match(/\d{1,2}/) || [])[0];
       return keys.find((k) => +k.slice(-2) === +num) || null;
@@ -473,13 +485,14 @@
       const showHidden = showHiddenPref();
       const now = CC.now();
       updateControls(sessions, hid);
-      detectDisplayTz(cols, sessions, pxPerMin(wrapper));
-      const days = columnDays(sessions, cols, await CC.data.agenda().catch(() => []));
+      const [agenda, ev, avail] = await Promise.all([CC.data.agenda().catch(() => []), CC.data.event().catch(() => null), CC.data.availability().catch(() => [])]);
+      detectDisplayTz(cols, [...sessions, ...agenda], pxPerMin(wrapper));
+      const days = columnDays(sessions, cols, agenda, eventDates(ev).concat(avail.map((s) => s.start)));
       // Other modules (availability) read the day off the column itself.
       cols.forEach((c, i) => { if (days[i]) c.dataset.ccDayKey = days[i]; else delete c.dataset.ccDayKey; });
       applyDayFocus(cols, days);
       renderDayInfo(sessions, days);
-      renderOffDays(sessions, days, await CC.data.event().catch(() => null));
+      renderOffDays(sessions, days, ev);
       const ppm = pxPerMin(wrapper);
       cols.forEach((col, i) => {
         const key = days[i];

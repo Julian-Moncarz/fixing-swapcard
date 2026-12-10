@@ -84,22 +84,33 @@
   };
   const dayOfMonth = (d, zone = CC._tz || CC._eventTz) => +new Intl.DateTimeFormat('en-US', { timeZone: zone, day: 'numeric' }).format(d);
 
-  const clickTheirSlot = async (slot) => {
+  // known: the free slots our own picker is showing, used when Swapcard's own list can't be read.
+  const clickTheirSlot = async (slot, known = []) => {
+    const theirs = theirSlots();
+    const starts = theirs && theirs.nodes.length ? theirs.nodes.map((s) => new Date(s.starts)) : known.map((s) => s.start);
     for (let attempt = 0; attempt < 8; attempt++) {
       // Topmost dialog first: "See more slots" opens a second dialog on top of the form.
       const dlgs = dialogs().filter((d) => /Date & time/.test(d.textContent)).reverse();
       if (!dlgs.length) return false;
       for (const dlg of dlgs) {
-        // Swapcard may show the event's zone or yours. Match each zone on its own, and if the two
-        // point at different chips, pick neither: a wrong time would reach a real person.
+        // Swapcard may show the event's zone or yours, and a chip read in the wrong zone is a
+        // different time that would reach a real person. So first work out the dialog's zone:
+        // the one in which every chip on it is a slot Swapcard loaded.
         const chips = chipButtons(dlg);
-        const found = new Set();
-        for (const z of zones()) {
-          const c = chips.find((b) => sameTime(b, slot.start, z) && chipDay(b, dlg) === dayOfMonth(slot.start, z));
-          if (c) found.add(c);
+        const zs = zones();
+        const chipFor = (z) => chips.find((b) => sameTime(b, slot.start, z) && chipDay(b, dlg) === dayOfMonth(slot.start, z));
+        const fits = (z) => starts.length > 0 && chips.every((b) => starts.some((t) => sameTime(b, t, z) && chipDay(b, dlg) === dayOfMonth(t, z)));
+        const sure = zs.length > 1 ? zs.filter(fits) : zs;
+        if (sure.length === 1) {
+          const c = chipFor(sure[0]);
+          if (c) { c.click(); return true; }
+          continue;
         }
-        if (found.size > 1) return false;
-        if (found.size === 1) { [...found][0].click(); return true; }
+        // The chips fit both zones (or neither). Only the zone the calendar is showing is
+        // trusted, and never when the other zone points at a different chip.
+        const [a, b] = [chipFor(zs[0]), zs[1] && chipFor(zs[1])];
+        if (a && b && a !== b) return false;
+        if (a) { a.click(); return true; }
       }
       // Not visible yet: open (or page through) Swapcard's full slot list.
       const top = dlgs[0];
@@ -151,7 +162,8 @@
 
   // ---- booking panel used in the profile drawer (no Swapcard modal there) ----
   // opts.onSend(slot, placeId, message) replaces the default "send a meeting request" (used for
-  // rescheduling); opts.sendLabel names the button.
+  // rescheduling); opts.sendLabel names the button. opts.note is a line shown above the buttons
+  // and opts.afterSend(slot) runs once a new request went out (used for a counter-proposal).
   const panel = (person, onClose, opts = {}) => {
     const box = h('div', { class: 'cc-p-book' }, h('div', { class: 'cc-muted cc-small' }, 'Finding times you’re both free…'));
     const name = person.firstName || 'them';
@@ -189,6 +201,7 @@
               await CC.data.createMeeting({ personIds: [person.id], slotId: slot.id, placeId: chosen.placeId, message: msg.value.trim(), description: desc.value.trim() });
               box.replaceChildren(h('div', { class: 'cc-request-done' }, `Meeting request sent to ${name} for ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
               ui.toast('Meeting request sent', 'success');
+              if (opts.afterSend) await opts.afterSend(slot);
             },
           });
           if (!places.length) send.disabled = true;
@@ -197,6 +210,7 @@
             places.length ? placeList : h('div', { class: 'cc-empty' }, 'No meeting spot is free at that time. Pick another time.'),
             ...(desc ? [desc] : []),
             msg,
+            ...(opts.note ? [h('div', { class: 'cc-muted cc-small' }, opts.note)] : []),
             h('div', { class: 'cc-row' }, send, ui.button('Cancel', { variant: 'ghost', onClick: async () => onClose && onClose() })));
         };
         box.replaceChildren(picker({ slots, agenda, onPick: showDetails }), details);
@@ -229,7 +243,7 @@
         agenda,
         onPick: async (s) => {
           view.classList.add('cc-picking');
-          const ok = await clickTheirSlot(s);
+          const ok = await clickTheirSlot(s, slots);
           view.classList.remove('cc-picking');
           if (!ok) ui.toast('Couldn’t select that time in Swapcard’s list. Try picking it below.', 'error', 6000);
         },

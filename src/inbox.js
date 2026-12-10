@@ -303,7 +303,18 @@
           // picker itself has no Cancel until you pick a time.
           const back = () => { if (redrawDay) redrawDay(); else daySlot.replaceChildren(); suggest.textContent = 'Suggest another time'; };
           if (daySlot.querySelector('.cc-p-book')) { back(); return; }
-          daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: e.name.split(' ')[0] }, back));
+          // A counter-proposal: their request is answered (declined) once yours for the new time
+          // is out, or it would sit in your Inbox still waiting, beside the one you sent.
+          const first = e.name.split(' ')[0];
+          daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: first }, back, {
+            sendLabel: 'Send this time instead',
+            note: `Sends ${first} a request for the new time and declines the one they sent.`,
+            afterSend: async () => {
+              try { await CC.data.declineRequest(r.id); }
+              catch (err) { ui.toast('Your new time was sent, but their request couldn’t be declined. Decline it here.', 'error', 8000); }
+              refresh(true);
+            },
+          }));
           suggest.textContent = 'Keep their time';
         },
       }) : null;
