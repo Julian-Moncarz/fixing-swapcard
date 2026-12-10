@@ -10,7 +10,7 @@
   // Boxes we hide, identified by their heading text (class names alone are too generic).
   // Each entry: heading text -> how many levels up the box container is.
   const CRUFT = [
-    { text: 'Need to meet?', up: 3, pages: ['people', 'exhibitors', 'products'] },
+    { text: 'Need to meet?', up: 3, box: 'content__MeetingActionsCardBox', pages: ['people', 'exhibitors', 'products'] },
     // box: the profile's right column holds this box and the chat, so name the box itself.
     { text: 'Lead qualification', up: 1, box: 'connection-info__Box', pages: ['person'] },
   ];

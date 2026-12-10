@@ -39,7 +39,7 @@
         ... on Core_UserMeetingBooked {
           id starts ends
           meeting {
-            id status beginsAt(format: ISO8601) endsAt(format: ISO8601)
+            id status channelId beginsAt(format: ISO8601) endsAt(format: ISO8601)
             place { id name }
             participants { id status person { id firstName lastName } }
           }
@@ -102,7 +102,7 @@
 
     meeting: `query CalmerCardMeeting($id: ID!) {
       meeting: Core_meeting(id: $id) {
-        id status description
+        id status description channelId
         beginsAt(format: ISO8601) endsAt(format: ISO8601)
         place { id name }
         userParticipant { id status isOrganizer }
@@ -123,10 +123,10 @@
             user { firstName lastName jobTitle organization photoUrl }
           }
           ... on Core_MeetingRequestReceived {
-            meeting { id description beginsAt(format: ISO8601) endsAt(format: ISO8601) place { id name } }
+            meeting { id channelId description beginsAt(format: ISO8601) endsAt(format: ISO8601) place { id name } }
           }
           ... on Core_MeetingRequestSent {
-            meeting { id description beginsAt(format: ISO8601) endsAt(format: ISO8601) place { id name } }
+            meeting { id channelId description beginsAt(format: ISO8601) endsAt(format: ISO8601) place { id name } }
           }
         }
       }
@@ -303,6 +303,7 @@
               kind: 'meeting',
               id: a.meeting.id,
               status: a.meeting.status,
+              channelId: a.meeting.channelId || null,
               start: new Date(a.meeting.beginsAt || a.starts),
               end: new Date(a.meeting.endsAt || a.ends),
               title: others.length ? 'Meeting with ' + others.map((p) => p.person.firstName).join(', ') : 'Meeting',
@@ -399,6 +400,7 @@
       return {
         id: m.id,
         status: m.status, // PENDING | CONFIRMED | DECLINED | CANCELED …
+        channelId: m.channelId || null,
         description: m.description,
         start: new Date(m.beginsAt),
         end: new Date(m.endsAt),
@@ -412,6 +414,19 @@
 
     // Pending requests for the current event (meeting + connection, received + sent).
     requests() { return data.requestsWithStatus('PENDING'); },
+
+    // Swapcard gives every meeting its own chat, open to both people even before they are
+    // connected (its meeting page calls it "Discussion"). This finds the chat you share with a
+    // person through a 1:1 meeting or a pending meeting request, or null if there is none.
+    async meetingChannel(personId) {
+      if (!personId) return null;
+      const [agenda, reqs] = await Promise.all([data.agenda().catch(() => []), data.requests().catch(() => [])]);
+      const live = (m) => !/DECLINED|CANCEL/.test(m.status || '');
+      const booked = agenda.find((a) => a.kind === 'meeting' && a.channelId && live(a) && a.personIds && a.personIds.length === 1 && a.personIds[0] === personId);
+      if (booked) return booked.channelId;
+      const asked = reqs.find((r) => r.isMeeting && !r.declined && r.personId === personId && r.meeting && r.meeting.channelId);
+      return asked ? asked.meeting.channelId : null;
+    },
     // Declined ones (by you or by them), so those people stay findable in the Inbox.
     declinedRequests() { return data.requestsWithStatus('DECLINED'); },
     async requestsWithStatus(status) {
@@ -443,6 +458,7 @@
             user: n.user || {},
             meeting: n.meeting ? {
               id: n.meeting.id,
+              channelId: n.meeting.channelId || null,
               start: new Date(n.meeting.beginsAt),
               end: new Date(n.meeting.endsAt),
               place: n.meeting.place && n.meeting.place.name,

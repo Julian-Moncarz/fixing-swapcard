@@ -180,6 +180,15 @@
     }
     if (!isSelf && connected) {
       actions.append(ui.button('Message', { onClick: async () => message(p.id) }));
+    } else if (!isSelf) {
+      // Not connected, but a meeting (or a meeting request) with them comes with its own chat.
+      CC.data.meetingChannel(p.id).then((channelId) => {
+        if (!channelId || actions.querySelector('.cc-msg-btn')) return;
+        const b = ui.button('Message', { onClick: async () => message(p.id) });
+        b.classList.add('cc-msg-btn');
+        const connect = actions.querySelector('.cc-connect-btn');
+        connect ? actions.insertBefore(b, connect) : actions.append(b);
+      }).catch((e) => CC.warn('meeting chat lookup', e));
     }
     if (!isSelf && !connected && !(p.userInfo && (p.userInfo.hasSentRequest || p.userInfo.hasReceivedRequest)) && p.userId) {
       const b = ui.button('Connect', { onClick: async () => { panelSlot.replaceChildren(connectBox(p, actions)); } });
@@ -199,7 +208,7 @@
           status && h('div', { class: 'cc-p-status' }, status),
           meetingLines,
           links.length > 0 && h('div', { class: 'cc-chips cc-p-links' }, links))),
-      actions.children.length ? actions : null,
+      actions, // always in the page (hidden while empty): the Message button can arrive late
       panelSlot,
       bio && h('section', { class: 'cc-p-field' }, h('div', { class: 'cc-p-label' }, 'About'), h('div', { class: 'cc-p-text' }, bio)),
       longFields.map(fieldBlock),
@@ -493,11 +502,22 @@
     }
   };
 
-  // Open Swapcard's own chat with a person (their profile page with ?openConnection=true, which
-  // is what Swapcard's Message button does). Works before any message exists.
-  const message = (personId) => {
+  // Open Swapcard's own chat with a person. Works before any message exists.
+  // A connection: their profile page with ?openConnection=true (what Swapcard's Message button
+  // does). Not connected but sharing a meeting or meeting request: that meeting's chat.
+  const message = async (personId) => {
     close();
-    const url = `/event/${CC.route().slug}/person/${personId}?openConnection=true`;
+    const slug = CC.route().slug;
+    let url = `/event/${slug}/person/${personId}?openConnection=true`;
+    try {
+      const p = await CC.data.person(personId);
+      const connected = p && p.userInfo && /^CONNECTED/.test(p.userInfo.connectionStatus || '');
+      const channelId = connected ? null : await CC.data.meetingChannel(personId);
+      if (channelId) {
+        const ev = await CC.data.event();
+        url = `/event/${slug}/messages/channel/${channelId}?chatUserId=${encodeURIComponent((ev && ev.me && ev.me.userId) || '')}`;
+      }
+    } catch (e) { CC.warn('message target', e); }
     const router = window.next && window.next.router;
     router ? router.push(url) : location.assign(url);
   };

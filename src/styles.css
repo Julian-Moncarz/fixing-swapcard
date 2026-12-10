@@ -576,3 +576,9 @@ html.cc-drawer-open .cc-fb-button { display: none; }
   flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px dashed rgba(100, 116, 139, .6);
   background: repeating-linear-gradient(135deg, rgba(100, 116, 139, .3) 0 3px, rgba(100, 116, 139, .08) 3px 6px);
 }
+
+/* Narrow windows: Swapcard shows its phone layout with a tab bar along the bottom. Keep the
+   feedback button above it instead of on top of the last tab. */
+html:has([class*="mobile-bar__ContainerMobile-sc-"]) .cc-fb-button { bottom: 76px; }
+.cc-ib-solo-note .cc-btn { margin-left: 4px; }
+.cc-p-actions:empty { display: none; }

@@ -386,9 +386,23 @@
       return;
     }
     if (requestOnly) {
-      main.prepend(h('div', { class: 'cc-ib-solo' },
-        requestCard(requestOnly),
-        h('div', { class: 'cc-muted cc-small cc-ib-solo-note' }, 'No messages with them yet. Accepting a request lets you chat.')));
+      const note = h('div', { class: 'cc-muted cc-small cc-ib-solo-note' }, 'No messages with them yet. Accepting a request lets you chat.');
+      main.prepend(h('div', { class: 'cc-ib-solo' }, requestCard(requestOnly), note));
+      // A meeting request comes with its own chat, so you can write before answering it.
+      const entry = requestOnly;
+      if (entry.request && entry.request.isMeeting && entry.personId) {
+        CC.data.meetingChannel(entry.personId).then((channelId) => {
+          if (!channelId || !note.isConnected) return;
+          const first = (entry.name || '').split(' ')[0] || 'them';
+          note.replaceChildren('No messages with them yet. ',
+            ui.button(`Message ${first}`, { onClick: async () => {
+              await CC.drawer.message(entry.personId);
+              // Already on that chat (you came back to this card): the address does not change,
+              // so put the card away here.
+              setTimeout(() => { if (requestOnly === entry && currentChannelId() === channelId) { requestOnly = null; renderMain(); } }, 400);
+            } }));
+        }).catch((e) => CC.warn('meeting chat lookup', e));
+      }
       return;
     }
     // Swapcard's empty page says "You don't have any messages yet", which is wrong when the list has people.
@@ -557,8 +571,15 @@
       act.click();
     }
     else if (key === 'r') {
-      const box = CC.layoutColumns().main && CC.layoutColumns().main.querySelector('textarea, [contenteditable="true"], input[type="text"]');
+      // While a card stands in for the conversation, Swapcard's reply box underneath belongs to
+      // whichever chat the address bar still names, so never focus it: R presses the card's
+      // "Message …" button instead, if it has one.
+      const solo = document.querySelector('.cc-ib-solo');
+      const main = CC.layoutColumns().main;
+      const box = !solo && main && [...main.querySelectorAll('textarea, [contenteditable="true"], input[type="text"]')].find((el) => el.offsetParent !== null);
+      const start = solo && [...solo.querySelectorAll('.cc-btn')].find((b) => /^Message /.test(b.textContent));
       if (box) { e.preventDefault(); box.focus(); }
+      else if (start) { e.preventDefault(); start.click(); }
     } else if (key === '/') { e.preventDefault(); document.querySelector('.cc-ib-search')?.focus(); }
   });
   const scrollToSelected = () => document.querySelector('.cc-ib-row.cc-selected')?.scrollIntoView({ block: 'nearest' });
