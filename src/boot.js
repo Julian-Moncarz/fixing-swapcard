@@ -11,11 +11,21 @@
   // Each entry: heading text -> how many levels up the box container is.
   const CRUFT = [
     { text: 'Need to meet?', up: 3, pages: ['people', 'exhibitors', 'products'] },
-    { text: 'Lead qualification', up: 2, pages: ['person'] },
+    // box: the profile's right column holds this box and the chat, so name the box itself.
+    { text: 'Lead qualification', up: 1, box: 'connection-info__Box', pages: ['person'] },
   ];
   let cruftDone = new Set(); // "page|text" already hidden on this route
+  const TYPING = 'textarea, input, [contenteditable]:not([contenteditable="false"])';
   const hideCruft = () => {
     const page = CC.route().page;
+    // Put back anything we hid that turns out to hold something you type in (it can load after
+    // we hid the box, as the profile's chat does), and look for the box again, more narrowly.
+    for (const el of CC.$$('.cc-hidden-cruft[data-cc-cruft]')) {
+      if (!el.querySelector(TYPING)) continue;
+      el.classList.remove('cc-hidden-cruft');
+      cruftDone.delete(el.dataset.ccCruft);
+      delete el.dataset.ccCruft;
+    }
     for (const c of CRUFT) {
       if (!c.pages.includes(page) || cruftDone.has(page + '|' + c.text)) continue;
       const { asides, main } = CC.layoutColumns();
@@ -26,11 +36,22 @@
         if (label) break;
       }
       if (!label) continue;
-      let box = label;
-      for (let i = 0; i < c.up && box.parentElement; i++) box = box.parentElement;
+      // Climb to the box around the heading, but never far enough to take something you can
+      // type in with it: on a profile, the column that holds this box also holds the chat.
+      let box = c.box ? label.closest(sc(c.box)) : null;
+      if (!box) {
+        box = label;
+        for (let i = 0; i < c.up && box.parentElement; i++) {
+          const next = box.parentElement;
+          if (next.querySelector(TYPING)) break;
+          box = next;
+        }
+      }
+      if (box === label || box.querySelector(TYPING)) continue;
       // Never hide a main column by accident.
       if (box.matches(`[data-cc-col], ${sc('aside__Aside')}, ${sc('main__Main')}, main, #__next`)) continue;
       box.classList.add('cc-hidden-cruft');
+      box.dataset.ccCruft = page + '|' + c.text;
       cruftDone.add(page + '|' + c.text);
     }
   };

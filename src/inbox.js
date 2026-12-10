@@ -119,6 +119,21 @@
     return clash ? { free: false, text: `Clashes with ${clash.title}` } : { free: true, text: 'You’re free then' };
   };
 
+  // People you have a confirmed 1:1 with. Swapcard's contact list can leave them out (accepting
+  // a meeting connects you, but the list doesn't always say so), and you need to be able to
+  // message them. Shaped like contacts, with the meeting attached.
+  const meetingPeople = async (agenda, contacts) => {
+    const have = new Set(contacts.map((c) => c.personId));
+    const meetings = agenda.filter((a) => a.kind === 'meeting' && a.status === 'CONFIRMED' && a.personIds && a.personIds.length === 1 && !have.has(a.personIds[0]));
+    const byPerson = new Map();
+    for (const m of meetings) { const cur = byPerson.get(m.personIds[0]); if (!cur || m.start < cur.start) byPerson.set(m.personIds[0], m); }
+    return Promise.all([...byPerson].map(async ([personId, m]) => {
+      const p = await CC.data.person(personId).catch(() => null);
+      const name = (p && [p.firstName, p.lastName].filter(Boolean).join(' ')) || m.title || 'Someone';
+      return { personId, name, firstName: (p && p.firstName) || name.split(' ')[0], photoUrl: p && p.photoUrl, sub: p ? [p.jobTitle, p.organization].filter(Boolean).join(' · ') : '', connectedAt: null, meeting: m };
+    }));
+  };
+
   // What the person wants / said, in one line.
   const whatLine = (e, agenda) => {
     const r = e.request;
@@ -131,6 +146,7 @@
     if (r && r.incoming) return h('span', { class: 'cc-ib-what cc-ib-connect' }, 'Wants to connect');
     if (e.chat && e.chat.last) return h('span', { class: 'cc-ib-what' }, (e.chat.last.fromMe ? 'You: ' : '') + e.chat.last.text.replace(/\s+/g, ' ').trim());
     if (r && !r.incoming) return h('span', { class: 'cc-ib-what' }, r.isMeeting ? 'You requested a meeting · waiting' : 'You asked to connect · waiting');
+    if (e.contact && e.contact.meeting) return h('span', { class: 'cc-ib-what' }, `Meeting · ${ui.day(e.contact.meeting.start)} ${ui.time(e.contact.meeting.start)} · no messages yet`);
     if (e.contact) return h('span', { class: 'cc-ib-what' }, 'Connected · no messages yet');
     if (e.declined) {
       const d = e.declined;
@@ -363,7 +379,9 @@
       main.prepend(h('div', { class: 'cc-ib-solo' },
         h('div', { class: 'cc-ib-card' },
           h('div', { class: 'cc-ib-card-title' }, `You’re connected with ${first}`),
-          h('div', { class: 'cc-muted cc-small' }, 'No messages yet.'),
+          h('div', { class: 'cc-muted cc-small' }, requestOnly.contact && requestOnly.contact.meeting
+            ? `You’re meeting ${ui.day(requestOnly.contact.meeting.start)} ${ui.range(requestOnly.contact.meeting.start, requestOnly.contact.meeting.end)}${requestOnly.contact.meeting.place ? ' · ' + requestOnly.contact.meeting.place : ''}. No messages yet.`
+            : 'No messages yet.'),
           h('div', { class: 'cc-row' }, ui.button(`Message ${first}`, { variant: 'primary', onClick: async () => CC.drawer.message(requestOnly.personId) })))));
       return;
     }
@@ -428,7 +446,7 @@
       const [chats, reqs, agenda, contacts, declined] = await Promise.all([CC.data.chats(), CC.data.requests(), CC.data.agenda().catch(() => []),
         CC.data.contacts().catch((e) => { CC.warn('contacts', e); return []; }),
         CC.data.declinedRequests().catch((e) => { CC.warn('declined requests', e); return []; })]);
-      const entries = buildEntries(chats, reqs, contacts, declined);
+      const entries = buildEntries(chats, reqs, contacts.concat(await meetingPeople(agenda, contacts)), declined);
       const sig = sigOf(entries);
       state.entries = entries;
       state.agenda = agenda;

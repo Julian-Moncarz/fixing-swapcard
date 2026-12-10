@@ -100,8 +100,15 @@
     out.css = cssHooks();
     out.idle = await idleChanges(idleMs);
 
+    // Nothing we hid may hold something you type in: hiding a box must never take a working
+    // control with it (the profile page's chat box went missing this way).
+    const swallowed = CC.$$('.cc-hidden-cruft').filter((el) => !el.matches('a, button') && el.querySelector('textarea, input, [contenteditable]:not([contenteditable="false"])'));
+    out.hidden = { boxes: CC.$$('.cc-hidden-cruft').length, withControls: swallowed.map((el) => String(el.className).slice(0, 60)) };
+    if (page === 'person') out.profileChat = { visible: CC.$$('h1,h2,h3').some((el) => /^Talk to /.test(el.textContent.trim()) && el.getClientRects().length > 0) };
+
     const queriesOk = Object.values(out.queries).every((q) => q.ok);
     out.ok = !out.hooks.missing.length && queriesOk && out.event.found && out.idle.elsewhere < 20
+      && !out.hidden.withControls.length
       && (!out.calendar || (out.calendar.columns > 0 && out.calendar.datedColumns === out.calendar.columns && out.calendar.ghostLayers === out.calendar.columns));
     return out;
   };
