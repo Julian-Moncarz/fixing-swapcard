@@ -538,13 +538,13 @@
     async toggleSession(sessionId) {
       const ev = await data.event();
       const r = await CC.mutate(M.bookmark, { id: sessionId, eventId: ev.id }, { refetch: SWAPCARD_REFETCH.schedule });
-      invalidate('sessions:'); invalidate('agenda:');
+      invalidate('sessions:'); invalidate('agenda:'); invalidate('avail:');
       CC.emit('schedule-changed');
       return r.planning.withEvent.bookmark.isBookmarked;
     },
     async acceptRequest(id) {
       const r = await CC.mutate(M.accept, { id }, { refetch: SWAPCARD_REFETCH.requests });
-      invalidate('requests'); invalidate('agenda:'); invalidate('person:');
+      invalidate('requests'); invalidate('agenda:'); invalidate('avail:'); invalidate('person:');
       CC.emit('requests-changed');
       return r;
     },
@@ -563,7 +563,7 @@
     },
     async cancelMeeting(id) {
       const r = await CC.mutate(M.cancelMeeting, { id }, { refetch: SWAPCARD_REFETCH.schedule.concat(SWAPCARD_REFETCH.requests) });
-      invalidate('agenda:'); invalidate('requests');
+      invalidate('agenda:'); invalidate('avail:'); invalidate('requests');
       CC.emit('schedule-changed');
       return r;
     },
@@ -571,7 +571,7 @@
       const r = await CC.mutate(M.reschedule, { input: { meetingId, slotId, placeId, description: description || '' } }, { refetch: SWAPCARD_REFETCH.schedule });
       const errs = r.r && r.r.errors;
       if (errs && errs.length) throw new Error(errs.map((e) => e.message).join('; '));
-      invalidate('agenda:');
+      invalidate('agenda:'); invalidate('avail:');
       CC.emit('schedule-changed');
       return r.r.meeting;
     },
@@ -580,7 +580,7 @@
       const r = await CC.mutate(M.participation, { input: { meetingParticipantId, status } }, { refetch: SWAPCARD_REFETCH.schedule.concat(SWAPCARD_REFETCH.requests) });
       const errs = r.u && r.u.errors;
       if (errs && errs.length) throw new Error(errs.map((e) => e.message).join('; '));
-      invalidate('agenda:'); invalidate('requests');
+      invalidate('agenda:'); invalidate('avail:'); invalidate('requests');
       CC.emit('schedule-changed');
       return r.u.meeting;
     },
@@ -600,7 +600,7 @@
       const r = await CC.mutate(M.createMeeting, { input }, { refetch: SWAPCARD_REFETCH.schedule.concat(SWAPCARD_REFETCH.person) });
       const errs = r.Core_createMeeting && r.Core_createMeeting.errors;
       if (errs && errs.length) throw new Error(errs.map((e) => e.message).join('; '));
-      invalidate('agenda:'); invalidate('requests');
+      invalidate('agenda:'); invalidate('avail:'); invalidate('requests');
       CC.emit('schedule-changed');
       return r.Core_createMeeting.meeting;
     },

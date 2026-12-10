@@ -98,6 +98,8 @@
     if (!ok) { CC.warn('Swapcard runtime not found; Calmer Card is idle on this page'); return; }
     CC.applyThemeVars();
     try { const ev = await CC.data.event(); if (ev) CC._eventTz = ev.timezone; } catch (e) { CC.log('event', e); }
+    // If that failed (a network blip), try again on the next page, or every time stays in the browser's zone.
+    CC.on('route', async () => { if (CC._eventTz) return; try { const ev = await CC.data.event(); if (ev && ev.timezone) { CC._eventTz = ev.timezone; CC.emit('schedule-changed'); } } catch (e) { CC.log('event', e); } });
     CC.on('dom', hideCruft);
     CC.isReady = true;
     CC.emit('dom');

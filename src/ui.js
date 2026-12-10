@@ -54,6 +54,13 @@
     setTimeout(() => t.remove(), ms + 400);
   };
 
+  // Two buttons that answer the same request (Accept, Decline): once one is sending, the other
+  // does nothing, so a quick second click can't send both. A failure lets you try again.
+  ui.once = () => {
+    let busy = false;
+    return (fn) => async () => { if (busy) return; busy = true; try { await fn(); } catch (e) { busy = false; throw e; } };
+  };
+
   // Wrap an async click handler: disable the button, show errors as toasts.
   ui.action = (btn, fn, { busy = 'Working…' } = {}) => async (e) => {
     e && e.preventDefault();

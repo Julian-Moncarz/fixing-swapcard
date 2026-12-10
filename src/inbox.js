@@ -80,7 +80,8 @@
     for (const r of reqs) {
       const name = [r.user.firstName, r.user.lastName].filter(Boolean).join(' ') || 'Someone';
       const existing = r.personId && byPerson.get(r.personId);
-      if (existing) { existing.request = r; existing.sub = [r.user.jobTitle, r.user.organization].filter(Boolean).join(' · '); continue; }
+      // Requests come newest first. Keep the first, unless a later one is the one waiting on you.
+      if (existing) { if (!existing.request || (!existing.request.incoming && r.incoming)) existing.request = r; existing.sub = [r.user.jobTitle, r.user.organization].filter(Boolean).join(' · '); continue; }
       const e = { key: 'req:' + r.id, chat: null, request: r, personId: r.personId, name, photoUrl: r.user.photoUrl, sub: [r.user.jobTitle, r.user.organization].filter(Boolean).join(' · ') };
       entries.push(e);
       if (r.personId) byPerson.set(r.personId, e);
@@ -306,8 +307,9 @@
           suggest.textContent = 'Keep their time';
         },
       }) : null;
-      const accept = ui.button('Accept', { variant: 'primary', onClick: async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); } });
-      const decline = ui.button('Decline', { onClick: async () => { await CC.data.declineRequest(r.id); done('Declined'); refresh(true); } });
+      const one = ui.once();
+      const accept = ui.button('Accept', { variant: 'primary', onClick: one(async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); }) });
+      const decline = ui.button('Decline', { onClick: one(async () => { await CC.data.declineRequest(r.id); done('Declined'); refresh(true); }) });
       // The A and D keys find these by name, never by looks (the time picker has a primary button too).
       accept.dataset.ccAct = 'accept';
       decline.dataset.ccAct = 'decline';
@@ -418,7 +420,7 @@
       autoPicked = true;
       if (!requestOnly) {
         const open = state.entries.find((e) => e.chat && e.chat.channelId === currentChannelId());
-        if (open) state.selectedKey = open.key;
+        if (open) { if (state.selectedKey !== open.key) autoSelected = true; state.selectedKey = open.key; }
         else if (firstLoad && !currentChannelId()) {
           // Nothing open: start on the first request waiting for you, not Swapcard's "no messages yet"
           // page. Only one with no conversation, since opening a chat would mark it read.
@@ -483,6 +485,7 @@
     const i = list.findIndex((x) => x.key === state.selectedKey);
     const cur = list[i];
     const key = e.key.toLowerCase();
+    if ((key === 'j' || key === 'k') && e.repeat) return; // a held key would open, and mark read, every chat it passes
     if (key === 'j' || key === 'arrowdown') { e.preventDefault(); select(list[Math.min(list.length - 1, i + 1)] || list[0]); scrollToSelected(); }
     else if (key === 'k' || key === 'arrowup') { e.preventDefault(); select(list[Math.max(0, i - 1)] || list[0]); scrollToSelected(); }
     else if ((key === 'a' || key === 'd') && !e.repeat && !e.shiftKey && cur && cur.request && cur.request.incoming) {
@@ -522,7 +525,7 @@
     lastChannel = ch;
     if (!requestOnly) {
       const open = state.entries.find((e) => e.chat && e.chat.channelId === currentChannelId());
-      if (open) state.selectedKey = open.key;
+      if (open) { if (state.selectedKey !== open.key) autoSelected = true; state.selectedKey = open.key; }
     }
     // Opening a chat marks it read; refresh the list shortly after.
     setTimeout(() => refresh(true), 1500);

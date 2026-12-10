@@ -122,8 +122,9 @@
     if (req.incoming) {
       const done = (msg) => { bar.replaceChildren(h('div', { class: 'cc-request-done' }, msg)); onDone && onDone(); };
       bar.append(h('div', { class: 'cc-row' },
-        ui.button('Accept', { variant: 'primary', onClick: async () => { await CC.data.acceptRequest(req.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); } }),
-        ui.button('Decline', { onClick: async () => { await CC.data.declineRequest(req.id); done('Declined'); } })));
+        ...((one) => [
+          ui.button('Accept', { variant: 'primary', onClick: one(async () => { await CC.data.acceptRequest(req.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); }) }),
+          ui.button('Decline', { onClick: one(async () => { await CC.data.declineRequest(req.id); done('Declined'); }) })])(ui.once())));
     }
     return bar;
   };
@@ -297,9 +298,10 @@
       status.textContent = 'This meeting was cancelled or declined.';
     } else if (incoming) {
       status.textContent = `${first} wants to meet`;
+      const one = ui.once();
       actions.append(
-        ui.button('Accept', { variant: 'primary', onClick: async () => { req ? await CC.data.acceptRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'GOING'); ui.toast('Accepted', 'success'); reopen(); } }),
-        ui.button('Decline', { onClick: async () => { req ? await CC.data.declineRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'); ui.toast('Declined'); reopen(); } }));
+        ui.button('Accept', { variant: 'primary', onClick: one(async () => { req ? await CC.data.acceptRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'GOING'); ui.toast('Accepted', 'success'); reopen(); }) }),
+        ui.button('Decline', { onClick: one(async () => { req ? await CC.data.declineRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'); ui.toast('Declined'); reopen(); }) }));
     } else if (pending) {
       status.textContent = `Waiting for ${first} to accept`;
       actions.append(confirmButton('Cancel request', 'Click again to cancel', async () => { await CC.data.cancelMeeting(m.id); ui.toast('Request cancelled'); reopen(); }));
@@ -308,6 +310,8 @@
       actions.append(
         ui.button('Reschedule', {
           onClick: async () => {
+            // The picker checks one person's free time, and a move moves everyone.
+            if (m.others.length > 1) { ui.toast('A group meeting can’t be moved from here. Use “Full page ↗”.'); return; }
             pickSlot.replaceChildren(CC.booking.panel({ id: other.id, firstName: first }, () => pickSlot.replaceChildren(), {
               sendLabel: 'Move meeting here',
               onSend: async (slot, placeId, message) => { await CC.data.rescheduleMeeting({ meetingId: m.id, slotId: slot.id, placeId, description: message || m.description || '' }); ui.toast('Meeting moved', 'success'); setTimeout(reopen, 800); },
@@ -406,6 +410,8 @@
 
   // ---------- intercept navigation to people and sessions ----------
   document.addEventListener('click', (e) => {
+    // Not running (still starting, or Swapcard changed under us): links must go where they point.
+    if (!CC.isReady) return;
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a || a.closest('.cc-drawer')) return;
@@ -439,7 +445,7 @@
       const target = typeof as === 'string' ? as : typeof url === 'string' ? url : (url && url.pathname) || '';
       let path = target;
       try { path = new URL(target, location.href).pathname; } catch {}
-      const view = viewFor(path);
+      const view = CC.isReady && viewFor(path);
       // Swapcard's "Message" button goes to the profile with ?openConnection=true to open a chat
       // there; navigations that carry an intent like that are Swapcard's, so let them through.
       let intent = false;
