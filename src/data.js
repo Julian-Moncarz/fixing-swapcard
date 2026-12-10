@@ -243,7 +243,7 @@
   const invalidate = (prefix) => { for (const k of memo.keys()) if (k.startsWith(prefix)) memo.delete(k); };
 
   const data = (CC.data = {
-    Q, M, invalidate,
+    Q, M, invalidate, SWAPCARD_REFETCH,
 
     async event(slug = CC.route().slug) {
       if (!slug) return null;
@@ -546,6 +546,7 @@
       const r = await CC.mutate(M.accept, { id }, { refetch: SWAPCARD_REFETCH.requests });
       invalidate('requests'); invalidate('agenda:'); invalidate('avail:'); invalidate('person:');
       CC.emit('requests-changed');
+      CC.emit('schedule-changed'); // an accepted meeting takes one of your free slots
       return r;
     },
     async declineRequest(id) {
@@ -567,6 +568,15 @@
       CC.emit('schedule-changed');
       return r;
     },
+    // Take yourself out of a meeting, by the plan CC.dropPlan made for it (state.js). The one
+    // place that turns a plan into a request, for the calendar ✕ and the side panel alike.
+    async dropMeeting(plan, m, req) {
+      if (plan.act === 'declineRequest') return data.declineRequest(req.id);
+      if (plan.act === 'notGoing') return data.setParticipation(m.myParticipantId, 'NOT_GOING');
+      if (plan.act === 'cancel') return data.cancelMeeting(m.id);
+      throw new Error('Unknown plan: ' + plan.act);
+    },
+
     async rescheduleMeeting({ meetingId, slotId, placeId, description }) {
       const r = await CC.mutate(M.reschedule, { input: { meetingId, slotId, placeId, description: description || '' } }, { refetch: SWAPCARD_REFETCH.schedule });
       const errs = r.r && r.r.errors;

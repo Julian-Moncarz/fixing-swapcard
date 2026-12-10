@@ -4,16 +4,10 @@
 // meeting page, a Reschedule button and its slot list for the same thing.
 (() => {
   const CC = window.CalmerCard;
-  if (!CC || CC.dragMove) return;
+  if (!CC || CC.dragMove || !CC.calendar) return;
   const { h, sc, ui } = CC;
 
-  const isCalendarPage = () => CC.route().page === 'my-schedule' && !!document.querySelector(sc('styles__ColumnsWrapper'));
-  const columns = () => CC.$$(sc('styles__ColumnContainer'), document.querySelector(sc('styles__ColumnsWrapper')) || document);
-  const pxPerMin = () => {
-    const tops = CC.$$(sc('hour-line__Line')).map((l) => parseFloat(l.style.top)).filter((x) => !isNaN(x)).sort((a, b) => a - b);
-    for (let i = 1; i < tops.length; i++) if (tops[i] - tops[i - 1] > 10) return (tops[i] - tops[i - 1]) / 60;
-    return 2;
-  };
+  const { isCalendarPage, geometry } = CC.calendar;
 
   let drag = null;        // the drag in progress
   let pop = null;         // the "Move meeting?" question, while it is up
@@ -48,16 +42,16 @@
       const other = m.others[0];
       // Moving a group meeting moves everyone, and only one person's free time is checked here.
       if (m.others.length > 1) { d.state = 'no'; say('A group meeting can’t be moved from here. Open it to reschedule.'); return; }
-      const confirmed = !(m.status === 'PENDING' || m.myStatus === 'PENDING') && !/CANCEL|DECLIN/.test(m.status || '') && !/DECLIN|NOT_GOING/.test(m.myStatus || '');
-      if (!other || !confirmed) { d.state = 'no'; say(confirmed ? 'This meeting can’t be moved from here.' : 'Only a confirmed meeting can be moved.'); return; }
-      if (m.end <= CC.now()) { d.state = 'no'; say('This meeting is already over.'); return; }
+      const st = CC.meetingState(m, CC.now());
+      if (!other || !st.confirmed) { d.state = 'no'; say(st.confirmed ? 'This meeting can’t be moved from here.' : 'Only a confirmed meeting can be moved.'); return; }
+      if (st.over) { d.state = 'no'; say('This meeting is already over.'); return; }
       const slots = (await CC.data.mutualSlots([other.id])).filter((s) => s.end > CC.now() && +s.start !== +m.start);
       if (drag !== d) return;
       d.meeting = m;
       d.targets = [];
-      const ppm = pxPerMin();
-      columns().forEach((col) => {
-        const key = col.dataset.ccDayKey;
+      const { cols, keys, ppm } = geometry();
+      cols.forEach((col, i) => {
+        const key = keys[i];
         if (!key) return;
         const layer = h('div', { class: 'cc-mv-layer' });
         for (const s of slots.filter((x) => ui.dayKey(x.start) === key)) {
@@ -183,7 +177,13 @@
   }, true);
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
-  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || sending || !(drag || pop)) return; if (drag && drag.moved) escaped = true; cancel(); });
+  CC.onEscape(20, () => {
+    if (!(drag || pop)) return false;
+    if (sending) return true; // on its way: nothing to close, and nothing underneath should close either
+    if (drag && drag.moved) escaped = true;
+    cancel();
+    return true;
+  });
   // The browser's own link drag would take over the gesture.
   document.addEventListener('dragstart', (e) => { if (drag) e.preventDefault(); }, true);
   window.addEventListener('click', (e) => {

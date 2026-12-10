@@ -31,6 +31,20 @@ Leave `cc:off` removed when you're done, or the user's extension stays off in th
 - **Swapcard's own toasts** (new requests) cover the top right. Dismiss them before judging layout.
 - **Don't change the window size:** resizing may not apply when the window is maximized.
 
+## Start with the self-test
+
+Run `node --test` first (meeting-state rules, manifest and version). Then, on each page your change touches (at least `/my-schedule` and `/messages`):
+
+```js
+JSON.stringify(await CalmerCard.selfTest()).replace(/[?&=]/g, '_')
+```
+
+It only reads. It reports hooks into Swapcard that found nothing, whether each read-only query still returns the shape the code expects, the calendar's columns, dates and scale, and how many page changes happen in 3 idle seconds (`idle.elsewhere` should be 0; a steady count is a redraw loop). `ok: true` means all of that held. `css.unmatchedHere` lists Swapcard classes our stylesheet targets that this page doesn't have, which is normal for classes from other pages. The test bundle's version reads like `0.1.4+dev.<commit>` (`.dirty` with uncommitted changes).
+
+## Stub every send before you click
+
+Before clicking anything that could reach a person, replace `cancelMeeting`, `declineRequest`, `setParticipation`, `acceptRequest`, `rescheduleMeeting`, `createMeeting`, `toggleSession`, `setSlotsDisabled` and `connect` on `CalmerCard.data` with functions that record their name. Everything in the code calls them through `CalmerCard.data`, `dropMeeting` included, so the stubs catch every path. Reload afterwards to drop them.
+
 ## Checklist (run what your change touches; all of it before a release)
 
 Run each check as a script that returns facts. Look at screenshots only to judge layout.

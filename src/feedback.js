@@ -167,7 +167,7 @@
         h('div', { class: 'cc-fb-note cc-muted' }, 'Send opens a pre-filled GitHub issue (free account needed). Only what you type, the screenshot if you paste it, the page name and any Swapcard parts Calmer Card couldn’t find are shared.'),
         h('div', { class: 'cc-row cc-row-end' }, addShot, send)));
     modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
+    CC.onEscape(10, () => { if (modal.hidden) return false; close(); return true; });
     document.body.append(modal);
   };
 

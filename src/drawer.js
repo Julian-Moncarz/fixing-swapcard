@@ -156,11 +156,11 @@
     const status = statusLine(p, req);
     // Meetings you already have with them: "Meeting · Sat, Oct 17 5:00 PM", hover for your day around it.
     const meetingLines = (opts.agenda || [])
-      .filter((a) => a.kind === 'meeting' && (a.personIds || []).includes(p.id) && !/DECLINED|CANCELED/.test(a.status || ''))
+      .filter((a) => a.kind === 'meeting' && (a.personIds || []).includes(p.id) && CC.takesTime(a))
       .sort((a, b) => a.start - b.start)
       .map((m) => {
-        const line = h('div', { class: 'cc-p-meeting' + (m.status === 'PENDING' ? ' cc-p-meeting-pending' : ''), tabindex: '0' },
-          `Meeting · ${ui.day(m.start)} ${ui.time(m.start)}${m.place ? ' · ' + m.place : ''}${m.status === 'PENDING' ? ' (pending)' : ''}`);
+        const line = h('div', { class: 'cc-p-meeting' + (CC.meetingState(m).pending ? ' cc-p-meeting-pending' : ''), tabindex: '0' },
+          `Meeting · ${ui.day(m.start)} ${ui.time(m.start)}${m.place ? ' · ' + m.place : ''}${CC.meetingState(m).pending ? ' (pending)' : ''}`);
         ui.hoverCard(line, () => ui.dayAround(m, opts.agenda, { kind: 'focus' }));
         return line;
       });
@@ -286,10 +286,12 @@
     const first = other.firstName || 'them';
     const name = [other.firstName, other.lastName].filter(Boolean).join(' ');
     titleEl.textContent = m.others.length > 1 ? 'Meeting' : `Meeting with ${name}`;
-    const pending = m.status === 'PENDING' || m.myStatus === 'PENDING';
-    const gone = /CANCEL|DECLIN/.test(m.status || '') || /DECLIN|NOT_GOING/.test(m.myStatus || '');
-    const incoming = pending && !m.iOrganized;
+    const { pending, gone, incoming } = CC.meetingState(m, CC.now());
     const req = (ctx.reqs || []).find((r) => r.meeting && r.meeting.id === m.id);
+    // What taking yourself out means here, by the same rule the calendar's ✕ uses.
+    const plan = CC.dropPlan(m, !!req, CC.now());
+    const drop = async () => { await CC.data.dropMeeting(plan, m, req); ui.toast(plan.done); reopen(); };
+    const dropButton = () => confirmButton(plan.label, `Click again to ${plan.verb}`, drop);
     const status = h('div', { class: 'cc-mt-status' });
     const actions = h('div', { class: 'cc-row' });
     const pickSlot = h('div', { class: 'cc-p-slot' });
@@ -301,10 +303,10 @@
       const one = ui.once();
       actions.append(
         ui.button('Accept', { variant: 'primary', onClick: one(async () => { req ? await CC.data.acceptRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'GOING'); ui.toast('Accepted', 'success'); reopen(); }) }),
-        ui.button('Decline', { onClick: one(async () => { req ? await CC.data.declineRequest(req.id) : await CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'); ui.toast('Declined'); reopen(); }) }));
+        ui.button('Decline', { onClick: one(drop) }));
     } else if (pending) {
       status.textContent = `Waiting for ${first} to accept`;
-      actions.append(confirmButton('Cancel request', 'Click again to cancel', async () => { await CC.data.cancelMeeting(m.id); ui.toast('Request cancelled'); reopen(); }));
+      actions.append(dropButton());
     } else {
       status.textContent = 'Confirmed ✓';
       actions.append(
@@ -318,9 +320,7 @@
             }));
           },
         }),
-        m.iOrganized
-          ? confirmButton('Cancel meeting', 'Click again to cancel', async () => { await CC.data.cancelMeeting(m.id); ui.toast('Meeting cancelled'); reopen(); })
-          : confirmButton('Decline meeting', 'Click again to decline', async () => { await CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'); ui.toast('Meeting declined'); reopen(); }));
+        dropButton());
     }
     const chat = (ctx.chats || []).find((c) => c.personId === other.id && !c.isGroup);
     const openChat = chat && h('a', { class: 'cc-mt-open', href: `/event/${CC.route().slug}/messages/channel/${chat.channelId}?chatUserId=${encodeURIComponent((ctx.me || {}).userId || '')}` }, 'Open conversation →');
@@ -428,9 +428,7 @@
     show(view);
   }, true);
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && root && !root.hidden) close();
-  });
+  CC.onEscape(60, () => { if (!root || root.hidden) return false; close(); return true; });
 
   // Browser Back/Forward moves the page underneath. The panel belongs to the page you were on, so
   // close it instead of leaving it open over a different page.

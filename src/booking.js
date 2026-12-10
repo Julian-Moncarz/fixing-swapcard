@@ -84,37 +84,42 @@
   };
   const dayOfMonth = (d, zone = CC._tz || CC._eventTz) => +new Intl.DateTimeFormat('en-US', { timeZone: zone, day: 'numeric' }).format(d);
 
-  // known: the free slots our own picker is showing, used when Swapcard's own list can't be read.
+  // Click Swapcard's chip for the slot picked in our grid. Swapcard may show the event's zone or
+  // yours, and a chip read in the wrong zone is a different time that would reach a real person.
+  // So the dialog's zone has to be proven first: it is the one zone in which every chip on a
+  // dialog is a slot we know (Swapcard's own short list first, since a short list can't fit two
+  // zones by accident, then the full list). With two candidate zones and no proof, nothing is
+  // clicked. known: the free slots our own picker is showing.
   const clickTheirSlot = async (slot, known = []) => {
-    const theirs = theirSlots();
-    const starts = theirs && theirs.nodes.length ? theirs.nodes.map((s) => new Date(s.starts)) : known.map((s) => s.start);
+    const zs = zones();
+    let proven = zs.length === 1 ? zs[0] : null;
+    const fits = (dlg, z, starts) => {
+      const chips = chipButtons(dlg);
+      return chips.length > 0 && chips.every((c) => starts.some((t) => sameTime(c, t, z) && chipDay(c, dlg) === dayOfMonth(t, z)));
+    };
     for (let attempt = 0; attempt < 8; attempt++) {
       // Topmost dialog first: "See more slots" opens a second dialog on top of the form.
       const dlgs = dialogs().filter((d) => /Date & time/.test(d.textContent)).reverse();
       if (!dlgs.length) return false;
-      for (const dlg of dlgs) {
-        // Swapcard may show the event's zone or yours, and a chip read in the wrong zone is a
-        // different time that would reach a real person. So first work out the dialog's zone:
-        // the one in which every chip on it is a slot Swapcard loaded.
-        const chips = chipButtons(dlg);
-        const zs = zones();
-        const chipFor = (z) => chips.find((b) => sameTime(b, slot.start, z) && chipDay(b, dlg) === dayOfMonth(slot.start, z));
-        const fits = (z) => starts.length > 0 && chips.every((b) => starts.some((t) => sameTime(b, t, z) && chipDay(b, dlg) === dayOfMonth(t, z)));
-        const sure = zs.length > 1 ? zs.filter(fits) : zs;
-        if (sure.length === 1) {
-          const c = chipFor(sure[0]);
-          if (c) { c.click(); return true; }
-          continue;
+      if (!proven) {
+        const theirs = theirSlots();
+        const short = theirs ? theirs.nodes.map((s) => new Date(s.starts)) : [];
+        const sets = [short, short.concat(known.map((s) => s.start))].filter((s) => s.length);
+        search: for (const starts of sets) {
+          for (const dlg of dlgs) {
+            const ok = zs.filter((z) => fits(dlg, z, starts));
+            if (ok.length === 1) { proven = ok[0]; break search; }
+          }
         }
-        // The chips fit both zones (or neither). Only the zone the calendar is showing is
-        // trusted, and never when the other zone points at a different chip.
-        const [a, b] = [chipFor(zs[0]), zs[1] && chipFor(zs[1])];
-        if (a && b && a !== b) return false;
-        if (a) { a.click(); return true; }
+      }
+      if (!proven) return false;
+      for (const dlg of dlgs) {
+        const c = chipButtons(dlg).find((x) => sameTime(x, slot.start, proven) && chipDay(x, dlg) === dayOfMonth(slot.start, proven));
+        if (c) { c.click(); return true; }
       }
       // Not visible yet: open (or page through) Swapcard's full slot list.
       const top = dlgs[0];
-      const more = CC.$$('button, a', top).find((b) => /^See more slots$/.test(b.textContent.trim()) && !b.closest('.cc-book'));
+      const more = CC.$$('button, a', top).find((x) => /^See more slots$/.test(x.textContent.trim()) && !x.closest('.cc-book'));
       if (!more) return false;
       more.click();
       await CC.sleep(700);
@@ -164,6 +169,7 @@
   // opts.onSend(slot, placeId, message) replaces the default "send a meeting request" (used for
   // rescheduling); opts.sendLabel names the button. opts.note is a line shown above the buttons
   // and opts.afterSend(slot) runs once a new request went out (used for a counter-proposal).
+  // opts.guard: a ui.once() shared with other buttons that answer the same request.
   const panel = (person, onClose, opts = {}) => {
     const box = h('div', { class: 'cc-p-book' }, h('div', { class: 'cc-muted cc-small' }, 'Finding times you’re both free…'));
     const name = person.firstName || 'them';
@@ -198,10 +204,12 @@
                 box.replaceChildren(h('div', { class: 'cc-request-done' }, `Moved to ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
                 return;
               }
-              await CC.data.createMeeting({ personIds: [person.id], slotId: slot.id, placeId: chosen.placeId, message: msg.value.trim(), description: desc.value.trim() });
-              box.replaceChildren(h('div', { class: 'cc-request-done' }, `Meeting request sent to ${name} for ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
-              ui.toast('Meeting request sent', 'success');
-              if (opts.afterSend) await opts.afterSend(slot);
+              await (opts.guard || ((fn) => fn))(async () => {
+                await CC.data.createMeeting({ personIds: [person.id], slotId: slot.id, placeId: chosen.placeId, message: msg.value.trim(), description: desc.value.trim() });
+                box.replaceChildren(h('div', { class: 'cc-request-done' }, `Meeting request sent to ${name} for ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
+                ui.toast('Meeting request sent', 'success');
+                if (opts.afterSend) await opts.afterSend(slot);
+              })();
             },
           });
           if (!places.length) send.disabled = true;

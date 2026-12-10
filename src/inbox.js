@@ -115,7 +115,7 @@
   const freeness = (req, agenda) => {
     if (!req || !req.meeting) return null;
     const m = req.meeting;
-    const clash = agenda.find((a) => a.id !== m.id && a.start < m.end && a.end > m.start && !(a.kind === 'meeting' && /DECLINED|CANCELED/.test(a.status || '')));
+    const clash = agenda.find((a) => a.id !== m.id && a.start < m.end && a.end > m.start && CC.takesTime(a));
     return clash ? { free: false, text: `Clashes with ${clash.title}` } : { free: true, text: 'You’re free then' };
   };
 
@@ -296,6 +296,7 @@
     if (r.declined) return card;
     if (r.incoming && r.meeting) { card.append(daySlot); redrawDay = dayWindow(e, daySlot); }
     if (r.incoming) {
+      const one = ui.once();
       const suggest = r.isMeeting && e.personId ? ui.button('Suggest another time', {
         variant: 'ghost',
         onClick: async () => {
@@ -309,16 +310,21 @@
           daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: first }, back, {
             sendLabel: 'Send this time instead',
             note: `Sends ${first} a request for the new time and declines the one they sent.`,
-            afterSend: async () => {
+            // Accept, Decline and this send answer the same request, so only one of them goes.
+            guard: one,
+            afterSend: async (slot) => {
+              let declined = true;
               try { await CC.data.declineRequest(r.id); }
-              catch (err) { ui.toast('Your new time was sent, but their request couldn’t be declined. Decline it here.', 'error', 8000); }
+              catch (err) { declined = false; ui.toast('Your new time was sent, but their request couldn’t be declined. Decline it in Swapcard’s own list.', 'error', 8000); }
+              // The card is answered: take its buttons away, so nothing can accept a request
+              // the person has just been told is declined.
+              done(`You suggested ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)}` + (declined ? ' and declined their time ✓' : ' ✓'));
               refresh(true);
             },
           }));
           suggest.textContent = 'Keep their time';
         },
       }) : null;
-      const one = ui.once();
       const accept = ui.button('Accept', { variant: 'primary', onClick: one(async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); }) });
       const decline = ui.button('Decline', { onClick: one(async () => { await CC.data.declineRequest(r.id); done('Declined'); refresh(true); }) });
       // The A and D keys find these by name, never by looks (the time picker has a primary button too).
@@ -529,7 +535,7 @@
   let lastChannel = currentChannelId();
   CC.on('route', () => {
     refreshCounts();
-    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; autoPicked = false; autoSelected = false; return; }
+    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; autoPicked = false; autoSelected = false; state.selectedKey = null; return; }
     // You moved to a conversation some other way (a link, Back): show it, not the card that was selected.
     const ch = currentChannelId();
     if (requestOnly && ch && ch !== lastChannel) requestOnly = null;

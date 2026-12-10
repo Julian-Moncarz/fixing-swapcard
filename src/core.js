@@ -5,7 +5,7 @@
   // Off switch for comparing with stock Swapcard (demo recordings, bug reports):
   // localStorage.setItem('cc:off', '1') and reload. Every module checks for CC, so nothing runs.
   try { if (localStorage.getItem('cc:off') === '1') return; } catch {}
-  const CC = (window.CalmerCard = { version: '0.1.4' });
+  const CC = (window.CalmerCard = { version: '0.1.5' });
 
   CC.debug = (() => { try { return localStorage.getItem('cc:debug') === '1'; } catch { return false; } })();
   CC.log = (...a) => CC.debug && console.log('[CalmerCard]', ...a);
@@ -36,12 +36,31 @@
   // ---------- DOM change hook, throttled to one call per frame ----------
   // 'tag' runs from the first frame (it only marks Swapcard's elements with our data-cc-*
   // attributes, so CSS can target them before the rest is ready); 'dom' waits for boot.
+  // Changes inside elements we made (a panel redrawing, a toast, the Inbox list) are not the
+  // page changing, and re-running every module for them is how redraw loops start. Adding or
+  // removing one of our elements inside Swapcard's own still counts: modules rely on that to
+  // notice React wiped something, and to draw on top of each other's work.
+  const insideOurs = (n) => { for (let e = n; e; e = e.parentNode) if (e.__cc) return true; return false; };
   let domQueued = false;
-  new MutationObserver(() => {
+  new MutationObserver((records) => {
+    if (records.every((r) => insideOurs(r.target))) return;
     if (domQueued) return;
     domQueued = true;
     requestAnimationFrame(() => { domQueued = false; CC.emit('tag'); if (CC.isReady) CC.emit('dom'); });
   }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // ---------- Escape ----------
+  // One Escape closes one thing: the topmost of ours that is open. Each module says how to
+  // close its own (fn returns true if it closed something); lower order = closer to the top.
+  // Swapcard's own Escape handling is left alone.
+  const escapers = [];
+  CC.onEscape = (order, fn) => { escapers.push({ order, fn }); escapers.sort((a, b) => a.order - b.order); };
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    for (const { fn } of escapers) {
+      try { if (fn(e)) return; } catch (err) { CC.warn('escape', err); }
+    }
+  });
 
   // The current time. A function so tests can simulate a moment during the event.
   CC.now = () => new Date();
@@ -242,6 +261,7 @@
   // ---------- small DOM helpers ----------
   CC.h = (tag, attrs = {}, ...kids) => {
     const el = document.createElement(tag);
+    el.__cc = true; // ours: see the DOM change hook
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v == null || v === false) continue;
       if (k === 'class') el.className = v;

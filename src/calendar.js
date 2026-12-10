@@ -70,11 +70,28 @@
     return r.page === 'my-schedule' && !!document.querySelector(sc('styles__ColumnsWrapper'));
   };
 
-  // Pixels per minute, measured from Swapcard's hour lines (2px/min at time of writing).
-  const pxPerMin = (wrapper) => {
-    const tops = CC.$$(sc('hour-line__Line'), wrapper).map((l) => parseFloat(l.style.top)).filter((x) => !isNaN(x)).sort((a, b) => a - b);
-    if (tops.length >= 2 && tops[1] > tops[0]) return (tops[1] - tops[0]) / 60;
-    return wrapper.scrollHeight / 1440 || 2;
+  // Pixels per minute, measured from Swapcard's hour lines (2px/min at time of writing). The
+  // first real gap between two lines is taken as an hour. With a day's worth of half-hour lines
+  // (more than 36) and a height that says twice the scale, believe the height.
+  const pxPerMin = (wrapper = document.querySelector(sc('styles__ColumnsWrapper'))) => {
+    const full = wrapper ? wrapper.scrollHeight / 1440 : 0;
+    const lines = (root) => CC.$$(sc('hour-line__Line'), root).map((l) => parseFloat(l.style.top)).filter((x) => !isNaN(x)).sort((a, b) => a - b);
+    let tops = wrapper ? lines(wrapper) : [];
+    if (tops.length < 2) tops = lines(document);
+    for (let i = 1; i < tops.length; i++) {
+      const gap = tops[i] - tops[i - 1];
+      if (gap <= 10) continue;
+      const ppm = gap / 60;
+      return tops.length > 36 && full >= 0.5 && Math.abs(ppm * 2 - full) / full < 0.1 ? ppm * 2 : ppm;
+    }
+    return full || 2;
+  };
+  // Where the calendar is and how it is laid out. Availability bands and drag-to-move read it
+  // here, so everything drawn on the calendar agrees on columns, dates and scale.
+  const geometry = () => {
+    const wrapper = document.querySelector(sc('styles__ColumnsWrapper'));
+    const cols = wrapper ? CC.$$(sc('styles__ColumnContainer'), wrapper) : [];
+    return { wrapper, cols, keys: cols.map((c) => c.dataset.ccDayKey || null), ppm: pxPerMin(wrapper) };
   };
 
   // Which zone is Swapcard's calendar showing? (Its "Time zone and format" setting can switch to
@@ -625,7 +642,7 @@
   // One set of document listeners closes the View popover (not one per header render).
   const closeViewPops = () => CC.$$('.cc-view-pop').forEach((p) => { p.hidden = true; });
   document.addEventListener('click', closeViewPops);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeViewPops(); });
+  CC.onEscape(40, () => { const open = CC.$$('.cc-view-pop').some((p) => !p.hidden); closeViewPops(); return open; });
 
   // A small "View" button in the calendar's top-left corner holds the view options (the old
   // Appearance sidebar is hidden so the calendar gets the full width).
@@ -675,16 +692,15 @@
     return wrapper ? CC.$$(sc('styles__ColumnContainer'), wrapper) : [];
   };
 
-  CC.calendar = { columns, render, sessionCard, hideSession, unhideSession, isHidden, familyOf, setDayFocus };
+  CC.calendar = { columns, geometry, isCalendarPage, render, sessionCard, hideSession, unhideSession, isHidden, familyOf, setDayFocus };
   CC.on('dom', () => { preferCalendar(); render(false); });
   CC.on('route', () => {
     switched = false; lastSig = ''; dayFocus = null; scrolledToMorning = false;
     document.documentElement.classList.remove('cc-dayview');
     if (CC.route().page !== 'my-schedule') document.documentElement.classList.remove('cc-ghosts-on');
   });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && dayFocus && !(CC.drawer && CC.drawer.isOpen())) setDayFocus(null);
-  });
+  // Last in line: the day view closes only when nothing of ours is open on top of it.
+  CC.onEscape(70, () => { if (!dayFocus) return false; setDayFocus(null); return true; });
   CC.on('event-changed', () => { sessionsCache = []; dayFocus = null; lastSig = ''; });
   CC.on('schedule-changed', () => setTimeout(() => render(true), 600));
   let resizeTimer;

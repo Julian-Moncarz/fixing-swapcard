@@ -94,7 +94,7 @@
     bar = h('div', { class: 'cc-ff-bar' });
     document.body.append(panel, bar);
     document.addEventListener('mousedown', (e) => { if (panelOpen && !e.target.closest('.cc-ff-panel, .cc-ff-bar')) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelOpen) close(); });
+    CC.onEscape(50, () => { if (!panelOpen) return false; close(); return true; });
   };
 
   const update = async () => {

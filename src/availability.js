@@ -4,19 +4,11 @@
 // "Manage my meeting availability" modal, whose opener sat in the sidebar we hide.
 (() => {
   const CC = window.CalmerCard;
-  if (!CC || CC.availability) return;
+  if (!CC || CC.availability || !CC.calendar) return;
   const { h, sc, ui } = CC;
 
-  const isCalendarPage = () => CC.route().page === 'my-schedule' && !!document.querySelector(sc('styles__ColumnsWrapper'));
-  const columns = () => CC.$$(sc('styles__ColumnContainer'), document.querySelector(sc('styles__ColumnsWrapper')) || document);
-  // Pixels per minute, from Swapcard's hour lines (the same measure calendar.js uses).
-  const pxPerMin = () => {
-    const tops = CC.$$(sc('hour-line__Line')).map((l) => parseFloat(l.style.top)).filter((x) => !isNaN(x)).sort((a, b) => a - b);
-    for (let i = 1; i < tops.length; i++) if (tops[i] - tops[i - 1] > 10) return (tops[i] - tops[i - 1]) / 60;
-    return 2;
-  };
-  // Day key (YYYY-MM-DD) for each column, which calendar.js writes on the column.
-  const columnKeys = () => columns().map((c) => c.dataset.ccDayKey || null);
+  // Columns, their dates and the scale all come from calendar.js, which owns the calendar.
+  const { isCalendarPage, geometry } = CC.calendar;
 
   let slots = [];
   let loading = null;
@@ -44,9 +36,7 @@
   let drawSig = '';
   const draw = (force) => {
     if (!isCalendarPage()) return;
-    const cols = columns();
-    const keys = columnKeys();
-    const ppm = pxPerMin();
+    const { cols, keys, ppm } = geometry();
     const sig = keys.join(',') + '|' + ppm + '|' + slots.map((s) => s.id + s.state).join('').length + '|' + slots.filter((s) => s.state === 'DISABLED').length;
     const intact = cols.length && cols.every((c) => c.querySelector(':scope > .cc-avail-layer'));
     if (!force && intact && sig === drawSig) return;
@@ -94,10 +84,9 @@
     if (e.button !== 0 || !isCalendarPage()) return;
     const col = e.target.closest(sc('styles__ColumnContainer'));
     if (!col || e.target.closest(BLOCKERS)) return;
-    const i = columns().indexOf(col);
-    const key = columnKeys()[i];
+    const { cols, keys, ppm } = geometry();
+    const key = keys[cols.indexOf(col)];
     if (!key || !slots.length) return;
-    const ppm = pxPerMin();
     const m = minutesAt(col, e.clientY, ppm);
     drag = { col, key, ppm, m0: m, m1: m, y0: e.clientY, moved: false, sel: null };
     e.preventDefault(); // no text selection while dragging
@@ -143,7 +132,7 @@
     offer.style.top = Math.max(8, Math.min(window.innerHeight - 130, e.clientY + 10)) + 'px';
   };
   document.addEventListener('mousedown', (e) => { if (offer && !e.target.closest('.cc-ff-offer')) closeOffer(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOffer(); });
+  CC.onEscape(30, () => { if (!offer) return false; closeOffer(); return true; });
   CC.on('route', closeOffer);
 
   const onUp = async (e) => {
@@ -196,7 +185,7 @@
   document.addEventListener('mousedown', onDown, true);
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag) { drag.sel?.remove(); drag = null; } });
+  CC.onEscape(31, () => { if (!drag) return false; drag.sel?.remove(); drag = null; return true; });
 
   // ---------- wiring ----------
   const refresh = async () => {

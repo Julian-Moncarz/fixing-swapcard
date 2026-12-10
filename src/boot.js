@@ -65,13 +65,28 @@
 
   // Health check: once a page has settled, which key hooks found nothing?
   const LAYOUT_PAGES = ['people', 'exhibitors', 'products', 'person', 'messages', 'my-schedule'];
+  const onCalendar = (r) => r.page === 'my-schedule' && /^(schedule)?$/.test(new URLSearchParams(location.search).get('view') || '');
+  const calCols = () => (CC.calendar ? CC.calendar.columns() : []);
+  const calLinks = () => calCols().flatMap((c) => CC.$$('a[href*="/planning/"], a[href*="/meeting/"]', c));
   const HOOKS = [
     // Narrow windows may collapse Swapcard's nav into a menu; don't call that a breakage.
     { name: 'nav schedule link', on: (r) => !!r.slug && innerWidth >= 900, found: () => CC.nav && CC.nav.scheduleLink() },
     { name: 'layout columns', on: (r) => LAYOUT_PAGES.includes(r.page), found: () => CC.layoutColumns().main },
     // The calendar, not the List view or another My Schedule tab.
-    { name: 'calendar columns', on: (r) => r.page === 'my-schedule' && /^(schedule)?$/.test(new URLSearchParams(location.search).get('view') || ''),
-      found: () => CC.calendar && CC.calendar.columns().length },
+    { name: 'calendar columns', on: onCalendar, found: () => calCols().length },
+    // The rest of the calendar hangs off these. Each fails quietly on its own: the scale falls
+    // back to a guess, dates go missing, blocks stop being squeezed or draggable. needs: skip
+    // the report when the hook it depends on is already missing (one cause, one line).
+    { name: 'calendar hour lines', needs: 'calendar columns', on: onCalendar,
+      found: () => calCols().length && CC.$$(sc('hour-line__Line')).filter((l) => !isNaN(parseFloat(l.style.top))).length >= 2 },
+    // The one-day layout has no header cells (calendar.js reads the date another way).
+    { name: 'calendar date header', needs: 'calendar columns', on: onCalendar,
+      found: () => { const n = calCols().length; return n && (n === 1 || CC.$$(sc('desktop-date-header__DayCell')).length >= n); } },
+    // Only checkable when something is on your schedule.
+    { name: 'calendar blocks', needs: 'calendar columns', on: onCalendar,
+      found: () => { const l = calLinks(); return calCols().length && (!l.length || l.some((a) => a.closest(sc('timeline-block__BlockWrapper')))); } },
+    // Marked by nav.js, which has its own fallback when the class name changes.
+    { name: 'top bar', on: (r) => !!r.slug && innerWidth >= 900, found: () => document.querySelector('[data-cc-topbar]') },
   ];
   const checkHooks = async () => {
     const at = location.pathname + location.search;
@@ -81,13 +96,18 @@
       (await CC.waitFor(k.found, { timeout: 10000, every: 250 })) ? null : k.name));
     if (location.pathname + location.search !== at) return; // moved on; the next check covers it
     CC.health.resolve(hooks.map((k) => k.name).filter((n) => !results.includes(n)), r.page);
-    CC.health.report(results.filter(Boolean), r.page);
+    CC.health.report(results.filter((n) => n && !results.includes((hooks.find((k) => k.name === n) || {}).needs)), r.page);
     // A miss gets one more look later, in case the page was just slow.
     if (results.some(Boolean)) setTimeout(() => {
       if (location.pathname + location.search !== at) return;
-      CC.health.resolve(hooks.filter((k) => results.includes(k.name) && k.found()).map((k) => k.name), r.page);
+      const late = hooks.filter((k) => results.includes(k.name) && k.found()).map((k) => k.name);
+      CC.health.resolve(late, r.page);
+      // Something turned up late: look again, since hooks that depend on it were not reported.
+      if (late.length) checkHooks();
     }, 20000);
   };
+  CC.health.check = checkHooks;
+  CC.health.hooks = HOOKS;
   CC.on('ready', checkHooks);
   CC.on('route', () => { if (CC.isReady) checkHooks(); });
 

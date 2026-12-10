@@ -175,15 +175,11 @@
     // What ✕ means for this meeting, the same rules as the meeting's side panel.
     const planFor = async () => {
       const [m, reqs] = await Promise.all([CC.data.meeting(item.id), CC.data.requests().catch(() => [])]);
-      if (/CANCEL|DECLIN/.test(m.status || '') || /DECLIN|NOT_GOING/.test(m.myStatus || '')) return null;
-      if (m.end && m.end <= CC.now()) return { over: true };
-      const pending = m.status === 'PENDING' || m.myStatus === 'PENDING';
       const req = (reqs || []).find((r) => r.meeting && r.meeting.id === m.id);
-      const decline = () => (req && pending ? CC.data.declineRequest(req.id) : CC.data.setParticipation(m.myParticipantId, 'NOT_GOING'));
-      if (pending && !m.iOrganized) return { ask: 'Decline?', done: 'Declined', run: decline };
-      if (pending) return { ask: 'Cancel request?', done: 'Request cancelled', run: () => CC.data.cancelMeeting(m.id) };
-      if (m.iOrganized) return { ask: 'Cancel meeting?', done: 'Meeting cancelled', run: () => CC.data.cancelMeeting(m.id) };
-      return { ask: 'Decline meeting?', done: 'Meeting declined', run: decline };
+      const p = CC.dropPlan(m, !!req, CC.now());
+      if (!p) return null;
+      if (CC.meetingState(m, CC.now()).over) return { over: true };
+      return { ...p, run: () => CC.data.dropMeeting(p, m, req) };
     };
     x.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -281,7 +277,7 @@
         i = j + 1;
       }
       for (const it of dayList) {
-        const pending = it.kind === 'meeting' && it.status === 'PENDING';
+        const pending = it.kind === 'meeting' && CC.meetingState(it).pending;
         const hgt = ((x) => (Math.min(to, ui.minutes(x.start) + (x.end - x.start) / 60000) - Math.max(from, ui.minutes(x.start))) * pxPerMin)(it);
         col.append(place(h('div', { class: 'cc-grid-item cc-grid-' + it.kind + (pending ? ' cc-grid-pending' : ''), title: `${it.title}${pending ? ' (pending)' : ''}\n${ui.range(it.start, it.end)}${it.place ? '\n' + it.place : ''}` },
           h('span', { class: 'cc-grid-item-title' }, it.title),
@@ -299,7 +295,7 @@
       const dayItems = byDay(items, day.key);
       for (const s of byDay(slots, day.key)) {
         // Swapcard counts a slot as free even if you're in a session then; flag those.
-        const clash = dayItems.find((it) => it.start < s.end && it.end > s.start);
+        const clash = dayItems.find((it) => it.start < s.end && it.end > s.start && CC.takesTime(it));
         const b = place(h('button', {
           type: 'button',
           class: 'cc-grid-slot' + (s.id === selectedSlotId || (selectedIds && selectedIds.has(s.id)) ? ' cc-selected' : '') + (clash ? ' cc-grid-clash' : ''),
