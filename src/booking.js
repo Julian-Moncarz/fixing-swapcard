@@ -44,15 +44,14 @@
   };
 
   // ---- clicking Swapcard's matching chip ----
-  const sameTime = (btn, date) => {
+  const sameTime = (btn, date, zone) => {
     const m = btn.textContent.trim().match(TIME_RE);
     if (!m) return false;
     let hh = +m[1] % 12;
     if (m[3] && m[3].toUpperCase() === 'PM') hh += 12;
     if (!m[3]) hh = +m[1];
-    // Swapcard may show the event's zone or yours; accept either.
     const mins = hh * 60 + +m[2];
-    return zones().some((z) => mins === ui.minutes(date, z));
+    return mins === ui.minutes(date, zone);
   };
   const zones = () => [...new Set([CC._tz || CC._eventTz, Intl.DateTimeFormat().resolvedOptions().timeZone].filter(Boolean))];
   const dayNumberOf = (el) => {
@@ -91,8 +90,16 @@
       const dlgs = dialogs().filter((d) => /Date & time/.test(d.textContent)).reverse();
       if (!dlgs.length) return false;
       for (const dlg of dlgs) {
-        const chip = chipButtons(dlg).find((b) => sameTime(b, slot.start) && zones().some((z) => chipDay(b, dlg) === dayOfMonth(slot.start, z)));
-        if (chip) { chip.click(); return true; }
+        // Swapcard may show the event's zone or yours. Match each zone on its own, and if the two
+        // point at different chips, pick neither: a wrong time would reach a real person.
+        const chips = chipButtons(dlg);
+        const found = new Set();
+        for (const z of zones()) {
+          const c = chips.find((b) => sameTime(b, slot.start, z) && chipDay(b, dlg) === dayOfMonth(slot.start, z));
+          if (c) found.add(c);
+        }
+        if (found.size > 1) return false;
+        if (found.size === 1) { [...found][0].click(); return true; }
       }
       // Not visible yet: open (or page through) Swapcard's full slot list.
       const top = dlgs[0];

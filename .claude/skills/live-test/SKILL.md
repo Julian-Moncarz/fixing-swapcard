@@ -43,13 +43,16 @@ Run each check as a script that returns facts. Look at screenshots only to judge
   - **no redraw loop:** a MutationObserver counting changes over 3 idle seconds reports 0.
 - **Calendar (grey sessions):** turn on "Show sessions I'm not attending" (`.cc-allsessions-toggle input`):
   - blocks are squeezed and ghosts render;
-  - after you turn it off again, every block's `style` attribute matches what it was before;
+  - after you turn it off again, every block's style matches what it was before (compare property by property; the `style` string can come back in a different order);
+  - when your schedule has sessions on days outside the event's dates, one `.cc-offdays` line ("Also on: …") sits above the grid;
   - a `.cc-ghost-chip` click opens the day view, and Esc exits;
   - finally, restore the user's setting (`cc:showAllSessions`).
 - **Availability:** a drag over a hatched band reopens it and the toast's Undo restores it. Check through `CC.data.availability()`.
 - **Inbox** (`/messages`):
   - rows render, including contacts marked "Connected · no messages yet";
   - selecting a request shows "About the meeting" where a description exists;
+  - **never press A or D here**, and never send those keys from a script: outside a text box they accept or decline the selected request. Check the shortcut's target instead: the `.cc-ib-card` whose `data-cc-entry` equals `CC.inbox.state().selectedKey` holds `[data-cc-act="accept"]` and `[data-cc-act="decline"]`;
+  - typing in `.cc-ib-search` keeps focus while attendee results arrive;
   - the right column profile loads;
   - a contact's Message button lands on `/person/…?openConnection=true` with a "Talk to …" box.
 - **Attendees:**
@@ -60,6 +63,7 @@ Run each check as a script that returns facts. Look at screenshots only to judge
 - **Profile page:** Meet opens Swapcard's dialog with `.cc-book` inside it. Close it without sending.
 - **Feedback:** the button opens the dialog. Don't send unless asked.
 - **Redirects:** `router.push` to `/event/<slug>` and to `/plannings/…` both land on `my-schedule`.
+- **Side panel and Back:** with the panel open after an in-app navigation, `history.back()` closes it. Straight after a full page load, Back leaves the page and unloads an injected build, so `history.pushState` first.
 - **Health:** `CalmerCard.health.missing()` is `[]`.
 
 If anything in this skill turns out to be wrong or out of date, fix it here as soon as you notice, and add what you learn.

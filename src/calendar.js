@@ -112,7 +112,7 @@
   const openOnClick = (el, s) => {
     const go = (e) => { e.preventDefault(); e.stopPropagation(); ui.hideHoverCard(); CC.drawer.openSession(s.id); };
     el.addEventListener('click', go);
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(e); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) go(e); }); // not Enter on its ✕
   };
   // Venue logistics (venue hours, badge pickup) aren't things you attend; you just need the times.
   // They go in a one-line summary under each day's date instead of the grid.
@@ -146,6 +146,40 @@
     });
   };
 
+  // Sessions on days the calendar has no column for (a reception the evening before the event,
+  // say). The Agenda tab is hidden, so without this line they'd be nowhere.
+  const renderOffDays = (sessions, days, ev) => {
+    const row = document.querySelector(sc('desktop-date-header__HeaderRow'));
+    const box = row && row.parentElement;
+    if (!box) return;
+    box.querySelector(':scope > .cc-offdays')?.remove();
+    if (!ev || !ev.beginsAt || !ev.endsAt) return;
+    const [first, last] = [ui.dayKey(new Date(ev.beginsAt)), ui.dayKey(new Date(ev.endsAt))];
+    const now = CC.now();
+    const shown = new Set(days.filter(Boolean));
+    // Only days outside the event's own dates: days Swapcard merely has paged away are not ours to list.
+    const off = sessions.filter((s) => {
+      const k = ui.dayKey(s.start);
+      return !shown.has(k) && (k < first || k > last) && s.end > now && !isNoise(s);
+    }).sort((a, b) => a.start - b.start);
+    if (!off.length) return;
+    const line = h('div', { class: 'cc-offdays' }, h('span', { class: 'cc-offdays-label' }, 'Also on: '));
+    const MAX = 6;
+    let lastKey = null;
+    off.slice(0, MAX).forEach((s) => {
+      const k = ui.dayKey(s.start);
+      if (k !== lastKey) { line.append(h('span', { class: 'cc-offdays-day' }, (lastKey ? ' · ' : '') + ui.day(s.start) + ': ')); lastKey = k; }
+      else line.append(h('span', { class: 'cc-day-sep' }, ' · '));
+      const el = h('span', { class: 'cc-day-item' + (s.attending ? ' cc-offdays-mine' : ''), tabindex: '0', role: 'button' },
+        `${s.attending ? '✓ ' : ''}${shortTitle(s)} ${shortRange(s.start, s.end)}`);
+      ui.hoverCard(el, () => sessionCard(s));
+      openOnClick(el, s);
+      line.append(el);
+    });
+    if (off.length > MAX) line.append(h('span', { class: 'cc-muted' }, ` · and ${off.length - MAX} more`));
+    box.append(line);
+  };
+
   // Clusters of overlapping sessions.
   const clusters = (items) => {
     const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
@@ -175,9 +209,10 @@
     const addBtn = ui.button('Add to schedule', {
       variant: 'primary',
       onClick: async () => {
-        await CC.data.toggleSession(s.id);
+        // It's a toggle: if you'd already added it somewhere else, this click just took it off.
+        const nowAttending = await CC.data.toggleSession(s.id);
         ui.hideHoverCard();
-        ui.toast(`Added “${s.title}”`, 'success');
+        ui.toast(nowAttending ? `Added “${s.title}”` : `Took “${s.title}” off your schedule (it was already on it)`, nowAttending ? 'success' : 'info');
       },
     });
     if (s.maxSeats && s.remainingSeats <= 0) { addBtn.disabled = true; addBtn.textContent = 'Full'; }
@@ -364,7 +399,7 @@
           if (k) setDayFocus(dayFocus ? null : k);
         });
       }
-      if (days[i]) cell.dataset.ccDayKey = days[i];
+      if (days[i]) cell.dataset.ccDayKey = days[i]; else delete cell.dataset.ccDayKey;
     });
   };
 
@@ -401,6 +436,7 @@
       const days = columnDays(sessions);
       applyDayFocus(cols, days);
       renderDayInfo(sessions, days);
+      renderOffDays(sessions, days, await CC.data.event().catch(() => null));
       const ppm = pxPerMin(wrapper);
       cols.forEach((col, i) => {
         const key = days[i];
@@ -508,6 +544,9 @@
     const box = document.querySelector('.cc-cal-controls');
     if (!box) return;
     const count = sessions.filter((s) => !s.attending && isHidden(s, hid)).length;
+    // Nothing hidden: the box is disabled, so a leftover "on" could never be switched off, and
+    // the next session you hide would stay on screen.
+    if (!count && showHiddenPref()) setShowHidden(false);
     const input = h('input', { type: 'checkbox' });
     input.checked = showHiddenPref();
     input.disabled = !count;

@@ -218,8 +218,13 @@
       b.addEventListener('click', () => { state.filter = id; renderList(); });
       return b;
     };
+    // Rebuilding the list replaces the search box. If you were typing in it, keep typing in it:
+    // losing focus here would send your next keystrokes to the A/D (accept/decline) shortcuts.
+    const prevSearch = listEl.querySelector('.cc-ib-search');
+    const hadFocus = !!prevSearch && document.activeElement === prevSearch;
+    const caret = hadFocus ? [prevSearch.selectionStart, prevSearch.selectionEnd] : null;
     const search = h('input', { type: 'search', class: 'cc-ib-search', placeholder: 'Search people', value: state.query, 'aria-label': 'Search people' });
-    search.addEventListener('input', () => { state.query = search.value; searchAttendees(); renderList(); const s = listEl.querySelector('.cc-ib-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); });
+    search.addEventListener('input', () => { state.query = search.value; searchAttendees(); renderList(); });
     CC.fill(listEl,
       h('div', { class: 'cc-ib-bar' },
         h('div', { class: 'cc-row' }, tab('needs', `Needs you${needs ? ` (${needs})` : ''}`), tab('all', 'All')),
@@ -231,6 +236,10 @@
           others.map(rowFor))
         : h('div', { class: 'cc-empty' }, state.query.trim().length >= 2 && state.people.query !== state.query.trim() ? 'Searching everyone…' : state.query.trim() ? 'No one by that name.' : state.filter === 'needs' ? 'Nothing needs you right now.' : 'No conversations yet.'),
       h('div', { class: 'cc-ib-keys' }, 'J/K move · A accept · D decline · R reply · / search'));
+    if (hadFocus) {
+      search.focus();
+      try { search.setSelectionRange(caret[0], caret[1]); } catch {}
+    }
   };
 
   // ---------- middle: the request card, pinned above Swapcard's conversation ----------
@@ -265,7 +274,7 @@
     const r = e.request || e.declined;
     const first = e.name.split(' ')[0];
     const f = r.declined ? null : freeness(r, state.agenda);
-    const card = h('div', { class: 'cc-ib-card' + (r.declined ? ' cc-ib-card-declined' : '') });
+    const card = h('div', { class: 'cc-ib-card' + (r.declined ? ' cc-ib-card-declined' : ''), 'data-cc-entry': e.key });
     const done = (msg) => { card.replaceChildren(h('div', { class: 'cc-request-done' }, msg)); };
     const what = r.isMeeting ? 'meeting request' : 'connection request';
     const title = r.declined
@@ -292,10 +301,12 @@
           daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: e.name.split(' ')[0] }, () => { if (redrawDay) redrawDay(); }));
         },
       }) : null;
-      const row = h('div', { class: 'cc-row' },
-        ui.button('Accept', { variant: 'primary', onClick: async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); } }),
-        ui.button('Decline', { onClick: async () => { await CC.data.declineRequest(r.id); done('Declined'); refresh(true); } }),
-        suggest);
+      const accept = ui.button('Accept', { variant: 'primary', onClick: async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); } });
+      const decline = ui.button('Decline', { onClick: async () => { await CC.data.declineRequest(r.id); done('Declined'); refresh(true); } });
+      // The A and D keys find these by name, never by looks (the time picker has a primary button too).
+      accept.dataset.ccAct = 'accept';
+      decline.dataset.ccAct = 'decline';
+      const row = h('div', { class: 'cc-row' }, accept, decline, suggest);
       card.append(row);
     }
     return card;
@@ -451,8 +462,20 @@
     const key = e.key.toLowerCase();
     if (key === 'j' || key === 'arrowdown') { e.preventDefault(); select(list[Math.min(list.length - 1, i + 1)] || list[0]); scrollToSelected(); }
     else if (key === 'k' || key === 'arrowup') { e.preventDefault(); select(list[Math.max(0, i - 1)] || list[0]); scrollToSelected(); }
-    else if (key === 'a' && cur && cur.request && cur.request.incoming) { e.preventDefault(); document.querySelector('.cc-ib-card .cc-btn-primary')?.click(); }
-    else if (key === 'd' && cur && cur.request && cur.request.incoming) { e.preventDefault(); [...document.querySelectorAll('.cc-ib-card .cc-btn')].find((b) => b.textContent === 'Decline')?.click(); }
+    else if ((key === 'a' || key === 'd') && !e.repeat && !e.shiftKey && cur && cur.request && cur.request.incoming) {
+      e.preventDefault();
+      // Not while a time picker or a dialog is open anywhere: you're busy with something else.
+      if (document.querySelector('.cc-p-book, [role="dialog"], [aria-modal="true"]')) return;
+      // Only the card on screen for the selected person.
+      const card = CC.$$('.cc-ib-card').find((c) => c.dataset.ccEntry === cur.key);
+      if (!card) return;
+      const acts = CC.$$('[data-cc-act]', card);
+      // One answer per request: once Accept or Decline is on its way, the other key does nothing.
+      if (acts.length !== 2 || acts.some((b) => b.disabled) || card.dataset.ccAnswering) return;
+      card.dataset.ccAnswering = '1';
+      setTimeout(() => { delete card.dataset.ccAnswering; }, 5000);
+      acts.find((b) => b.dataset.ccAct === (key === 'a' ? 'accept' : 'decline')).click();
+    }
     else if (key === 'r') {
       const box = CC.layoutColumns().main && CC.layoutColumns().main.querySelector('textarea, [contenteditable="true"], input[type="text"]');
       if (box) { e.preventDefault(); box.focus(); }
@@ -463,9 +486,14 @@
   // requestCard is exposed for previewing the card with sample data while developing.
   CC.inbox = { refreshCounts, refresh, renderSideProfile, requestCard, state: () => state };
   CC.on('dom', () => { injectNav(); mount(); });
+  let lastChannel = currentChannelId();
   CC.on('route', () => {
     refreshCounts();
-    if (!isMessagesPage()) { requestOnly = null; return; }
+    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; return; }
+    // You moved to a conversation some other way (a link, Back): show it, not the card that was selected.
+    const ch = currentChannelId();
+    if (requestOnly && ch && ch !== lastChannel) requestOnly = null;
+    lastChannel = ch;
     if (!requestOnly) {
       const open = state.entries.find((e) => e.chat && e.chat.channelId === currentChannelId());
       if (open) state.selectedKey = open.key;

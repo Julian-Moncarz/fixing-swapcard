@@ -255,11 +255,13 @@
   // Top: the meeting and what you can do about it (depends on its state). Then the latest message
   // with a link to the conversation, then their profile. The calendar behind is your day context.
   const confirmButton = (label, confirmLabel, fn, variant = 'secondary') => {
-    let armed = false;
+    let armed = false, armedAt = 0;
     const b = ui.button(label, {
       variant,
       onClick: async () => {
-        if (!armed) { armed = true; b.textContent = confirmLabel; setTimeout(() => { if (armed && b.isConnected) { armed = false; b.textContent = label; } }, 4000); return; }
+        // The second half of a double-click is not a confirmation.
+        if (armed && Date.now() - armedAt < 600) return;
+        if (!armed) { armed = true; armedAt = Date.now(); b.textContent = confirmLabel; setTimeout(() => { if (armed && b.isConnected) { armed = false; b.textContent = label; } }, 4000); return; }
         await fn();
       },
     });
@@ -403,6 +405,10 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && root && !root.hidden) close();
   });
+
+  // Browser Back/Forward moves the page underneath. The panel belongs to the page you were on, so
+  // close it instead of leaving it open over a different page.
+  window.addEventListener('popstate', () => { if (root && !root.hidden) close(); });
 
   // Some lists navigate with router.push instead of <a>; catch those too.
   const patchRouter = () => {

@@ -72,7 +72,8 @@
   // The top-right bell and chat icons.
   const hideIcons = () => {
     const bar = topBar();
-    if (!bar) return;
+    // Only once our Inbox tab is there to replace them; otherwise Messages would be unreachable.
+    if (!bar || !document.querySelector('.cc-nav-inbox')) return;
     for (const el of CC.$$('[aria-label="Notifications"], [aria-label="Messages"]', bar)) {
       if (el.classList.contains('cc-hidden-cruft') || el.closest('.cc-hidden-cruft')) continue;
       const target = el.closest('a, button') || el;

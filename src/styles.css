@@ -210,6 +210,14 @@ html.cc-page-my-schedule [class*="captions__Wrapper-sc-"] + [class*="divider__"]
 .cc-day-item { cursor: default; border-radius: 3px; padding: 0 2px; white-space: nowrap; }
 .cc-day-item:hover, .cc-day-item:focus-visible { background: var(--cc-tertiary-container); color: var(--cc-text); outline: none; }
 .cc-day-sep { color: #c4c4c4; }
+/* Sessions on days with no column, between the date header and the grid (their parent is a flex column). */
+[class*="desktop__Container-sc-"] > [class*="desktop__GridWrapper-sc-"] { order: 2; }
+.cc-offdays {
+  order: 1; flex: 0 0 auto; padding: 5px 12px 6px; border-top: 1px solid var(--cc-outline);
+  font: 400 11.5px/1.5 var(--cc-font); color: var(--cc-text-muted); text-align: center;
+}
+.cc-offdays-label, .cc-offdays-day { font-weight: 600; }
+.cc-offdays-mine { color: var(--cc-text); font-weight: 600; }
 .cc-ghost {
   position: absolute; box-sizing: border-box; pointer-events: auto; overflow: hidden; cursor: pointer;
   border: 1px dashed #c8c8c8; border-radius: var(--cc-radius-md); background: rgba(250, 250, 250, .92);

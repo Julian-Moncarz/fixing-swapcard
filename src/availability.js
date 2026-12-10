@@ -22,7 +22,10 @@
   let loading = null;
   const load = async (force) => {
     if (loading && !force) return loading;
-    loading = CC.data.availability().then((s) => { slots = s; return s; }).catch((e) => { CC.warn('availability', e); return slots; });
+    const mine = CC.data.availability().then((s) => { slots = s; return s; }).catch((e) => { CC.warn('availability', e); return slots; });
+    loading = mine;
+    // Nothing came back (an error, or not ready yet): let a later page visit try again.
+    mine.then((s) => { if (!s.length) setTimeout(() => { if (loading === mine) loading = null; }, 15000); });
     return loading;
   };
   const daySlots = (key) => slots.filter((s) => ui.dayKey(s.start) === key);
@@ -52,8 +55,9 @@
       col.querySelector(':scope > .cc-avail-layer')?.remove();
       col.classList.add('cc-avail-col');
       const key = keys[i];
-      if (!key) return;
       const layer = h('div', { class: 'cc-avail-layer', 'aria-hidden': 'true' });
+      // A column with no date still gets an (empty) layer, or the next DOM change would redraw forever.
+      if (!key) { col.prepend(layer); return; }
       for (const r of runs(daySlots(key))) {
         const top = ui.minutes(r.start) * ppm;
         const height = Math.max(8, ((r.end - r.start) / 60000) * ppm);
@@ -101,6 +105,8 @@
 
   const onMove = (e) => {
     if (!drag) return;
+    // The button came up somewhere we didn't see (outside the window): that drag is over.
+    if (!(e.buttons & 1)) { if (drag.sel) drag.sel.remove(); drag = null; return; }
     if (!drag.moved && Math.abs(e.clientY - drag.y0) < 6) return;
     drag.moved = true;
     drag.m1 = minutesAt(drag.col, e.clientY, drag.ppm);
