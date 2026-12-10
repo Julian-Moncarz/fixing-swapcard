@@ -98,13 +98,34 @@
   };
 
   // Map each day column to a date key using the header's day-of-month numbers.
-  const columnDays = (sessions) => {
+  const columnDays = (sessions, cols = [], agenda = []) => {
     const cells = CC.$$(sc('desktop-date-header__DayCell'));
     const keys = [...new Set(sessions.map((s) => ui.dayKey(s.start)))].sort();
-    return cells.map((cell) => {
+    const byHeader = cells.map((cell) => {
       const num = (cell.textContent.match(/\d{1,2}/) || [])[0];
       return keys.find((k) => +k.slice(-2) === +num) || null;
     });
+    if (cells.length >= cols.length) return byHeader;
+    // Swapcard's one-day layout (seen on an event's last day) has no header cells. Work the day
+    // out from what is in the column, then from the date in the heading above it.
+    const startOf = new Map([...sessions, ...agenda].map((x) => [x.id, x.start]));
+    const fromBlocks = (col) => {
+      for (const a of col.querySelectorAll('a[href*="/planning/"], a[href*="/meeting/"]')) {
+        const d = startOf.get((a.getAttribute('href').match(/\/(?:planning|meeting)\/([^/?#]+)/) || [])[1]);
+        if (d) return ui.dayKey(d);
+      }
+      return null;
+    };
+    const fromHeading = () => {
+      if (cols.length !== 1) return null;
+      for (let n = cols[0].parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+        const found = [...new Set([...(n.textContent || '').matchAll(/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),\s+\d{4}/g)].map((m) => +m[1]))];
+        if (found.length === 1) return keys.find((k) => +k.slice(-2) === found[0]) || null;
+        if (found.length > 1) return null;
+      }
+      return null;
+    };
+    return cols.map((col, i) => byHeader[i] || fromBlocks(col) || fromHeading());
   };
 
   const durMin = (s) => (s.end - s.start) / 60000;
@@ -434,7 +455,9 @@
       const now = CC.now();
       updateControls(sessions, hid);
       detectDisplayTz(cols, sessions, pxPerMin(wrapper));
-      const days = columnDays(sessions);
+      const days = columnDays(sessions, cols, await CC.data.agenda().catch(() => []));
+      // Other modules (availability) read the day off the column itself.
+      cols.forEach((c, i) => { if (days[i]) c.dataset.ccDayKey = days[i]; else delete c.dataset.ccDayKey; });
       applyDayFocus(cols, days);
       renderDayInfo(sessions, days);
       renderOffDays(sessions, days, await CC.data.event().catch(() => null));

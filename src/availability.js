@@ -15,8 +15,8 @@
     for (let i = 1; i < tops.length; i++) if (tops[i] - tops[i - 1] > 10) return (tops[i] - tops[i - 1]) / 60;
     return 2;
   };
-  // Day key (YYYY-MM-DD) for each column, from the header cells calendar.js labels.
-  const columnKeys = () => CC.$$(sc('desktop-date-header__DayCell')).map((c) => c.dataset.ccDayKey || null);
+  // Day key (YYYY-MM-DD) for each column, which calendar.js writes on the column.
+  const columnKeys = () => columns().map((c) => c.dataset.ccDayKey || null);
 
   let slots = [];
   let loading = null;
