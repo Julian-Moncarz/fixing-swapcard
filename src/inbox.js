@@ -175,6 +175,7 @@
 
   const select = (e) => {
     if (!e) return;
+    autoSelected = false; // your own choice (a click, J or K)
     state.selectedKey = e.key;
     if (e.chat) {
       requestOnly = null;
@@ -297,8 +298,12 @@
       const suggest = r.isMeeting && e.personId ? ui.button('Suggest another time', {
         variant: 'ghost',
         onClick: async () => {
-          // Same place, now the mutual-free picker; Cancel brings the day window back.
-          daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: e.name.split(' ')[0] }, () => { if (redrawDay) redrawDay(); }));
+          // Same place, now the mutual-free picker. The button turns into the way back, since the
+          // picker itself has no Cancel until you pick a time.
+          const back = () => { if (redrawDay) redrawDay(); else daySlot.replaceChildren(); suggest.textContent = 'Suggest another time'; };
+          if (daySlot.querySelector('.cc-p-book')) { back(); return; }
+          daySlot.replaceChildren(CC.booking.panel({ id: e.personId, firstName: e.name.split(' ')[0] }, back));
+          suggest.textContent = 'Keep their time';
         },
       }) : null;
       const accept = ui.button('Accept', { variant: 'primary', onClick: async () => { await CC.data.acceptRequest(r.id); done('Accepted ✓'); ui.toast('Accepted', 'success'); refresh(true); } });
@@ -349,6 +354,13 @@
         h('div', { class: 'cc-muted cc-small cc-ib-solo-note' }, 'No messages with them yet. Accepting a request lets you chat.')));
       return;
     }
+    // Swapcard's empty page says "You don't have any messages yet", which is wrong when the list has people.
+    if (!currentChannelId() && state.entries.length && /Welcome to messages/.test(main.textContent)) {
+      main.classList.add('cc-ib-solo-on');
+      main.prepend(h('div', { class: 'cc-ib-solo' },
+        h('div', { class: 'cc-muted cc-ib-solo-note' }, 'Pick someone on the left to read or answer.')));
+      return;
+    }
     const sel = state.entries.find((e) => e.chat && e.chat.channelId === currentChannelId());
     if (sel && sel.request) main.prepend(h('div', { class: 'cc-ib-pin' }, requestCard(sel, { inChat: true })));
   };
@@ -381,7 +393,7 @@
   };
 
   // ---------- data + mounting ----------
-  let loading = false, again = false, lastSig = '';
+  let loading = false, again = false, lastSig = '', autoPicked = false, autoSelected = false;
   // A compact fingerprint of what the list shows, so periodic refreshes that change nothing
   // don't rebuild the list (losing search focus) or the request card (losing an open picker).
   const sigOf = (entries) => entries.map((e) => [e.key, e.needsYou, e.waiting, e.at, e.chat && e.chat.unread, e.request && e.request.id, e.declined && e.declined.id].join(':')).join('|');
@@ -402,9 +414,18 @@
       state.entries = entries;
       state.agenda = agenda;
       // Keep the selection in sync with the open conversation.
+      const firstLoad = !autoPicked;
+      autoPicked = true;
       if (!requestOnly) {
         const open = state.entries.find((e) => e.chat && e.chat.channelId === currentChannelId());
         if (open) state.selectedKey = open.key;
+        else if (firstLoad && !currentChannelId()) {
+          // Nothing open: start on the first request waiting for you, not Swapcard's "no messages yet"
+          // page. Only one with no conversation, since opening a chat would mark it read.
+          const first = state.entries.find((e) => e.needsYou && !e.chat && e.request);
+          // autoSelected: you didn't choose this one, so A and D stay off until you pick a row yourself.
+          if (first) { requestOnly = first; state.selectedKey = first.key; autoSelected = true; lastSig = ''; }
+        }
       } else {
         // Same person, possibly a new kind of entry (a request you just declined, an attendee
         // from search who just connected). An attendee not in the list keeps its selection.
@@ -443,7 +464,9 @@
       listEl = left.querySelector(':scope > .cc-ib');
     }
     const { main } = CC.layoutColumns();
-    if (main && !main.querySelector(':scope > .cc-ib-pin, :scope > .cc-ib-solo') && (requestOnly || state.entries.some((e) => e.request && e.chat && e.chat.channelId === currentChannelId()))) renderMain();
+    if (main && !main.querySelector(':scope > .cc-ib-pin, :scope > .cc-ib-solo') && (requestOnly || state.entries.some((e) => e.request && e.chat && e.chat.channelId === currentChannelId())
+      // Swapcard's empty page painted after our last render (Back from a chat): swap in the hint.
+      || (!currentChannelId() && state.entries.length && /Welcome to messages/.test(main.textContent)))) renderMain();
     renderSideProfile(false);
   };
 
@@ -464,8 +487,11 @@
     else if (key === 'k' || key === 'arrowup') { e.preventDefault(); select(list[Math.max(0, i - 1)] || list[0]); scrollToSelected(); }
     else if ((key === 'a' || key === 'd') && !e.repeat && !e.shiftKey && cur && cur.request && cur.request.incoming) {
       e.preventDefault();
+      // The request shown when the Inbox opened was picked for you: a stray key must not answer it.
+      if (autoSelected) return;
       // Not while a time picker or a dialog is open anywhere: you're busy with something else.
-      if (document.querySelector('.cc-p-book, [role="dialog"], [aria-modal="true"]')) return;
+      // (Ones on screen: our own side panel stays in the page, hidden, after its first use.)
+      if (CC.$$('.cc-p-book, [role="dialog"], [aria-modal="true"]').some((el) => el.getClientRects().length)) return;
       // Only the card on screen for the selected person.
       const card = CC.$$('.cc-ib-card').find((c) => c.dataset.ccEntry === cur.key);
       if (!card) return;
@@ -489,7 +515,7 @@
   let lastChannel = currentChannelId();
   CC.on('route', () => {
     refreshCounts();
-    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; return; }
+    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; autoPicked = false; autoSelected = false; return; }
     // You moved to a conversation some other way (a link, Back): show it, not the card that was selected.
     const ch = currentChannelId();
     if (requestOnly && ch && ch !== lastChannel) requestOnly = null;

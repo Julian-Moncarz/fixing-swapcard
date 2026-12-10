@@ -52,11 +52,17 @@
     document.body.append(root);
   };
 
+  let opener = null;
   const close = () => {
     if (!root || root.hidden) return;
     root.hidden = true;
     current = null;
     stack = [];
+    // Hand keyboard focus back to where it was before the panel opened.
+    if (opener && opener.isConnected) { try { opener.focus({ preventScroll: true }); } catch {} }
+    ui.hideHoverCard(); // focus opens a block's hover card; you didn't ask for that
+    setTimeout(() => ui.hideHoverCard(), 400);
+    opener = null;
     document.documentElement.classList.remove('cc-drawer-open');
     CC.emit('drawer-closed');
   };
@@ -162,7 +168,11 @@
     if (!isSelf && p.canMeet && !opts.hideBook) {
       actions.append(ui.button('Book a 1:1', {
         variant: 'primary',
-        onClick: async () => { panelSlot.replaceChildren(CC.booking.panel(p, () => panelSlot.replaceChildren())); },
+        // A second click puts the picker away (it has no Cancel of its own until you pick a time).
+        onClick: async () => {
+          if (panelSlot.querySelector('.cc-p-book')) { panelSlot.replaceChildren(); return; }
+          panelSlot.replaceChildren(CC.booking.panel(p, () => panelSlot.replaceChildren()));
+        },
       }));
     }
     if (!isSelf && connected) {
@@ -356,6 +366,13 @@
     body.replaceChildren(skeleton());
     root.hidden = false;
     document.documentElement.classList.add('cc-drawer-open');
+    // It's a dialog: move keyboard focus into it, so Tab reaches its buttons and not the page behind.
+    if (!wasOpen) {
+      opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      const panel = root.querySelector('.cc-drawer-panel');
+      panel.tabIndex = -1;
+      try { panel.focus({ preventScroll: true }); } catch {}
+    }
     try {
       if (view.kind === 'session') {
         const s = await CC.data.session(view.id);

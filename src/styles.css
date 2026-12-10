@@ -132,12 +132,16 @@ html.cc-on [class*="timeline-block__BlockWrapper-sc-"] [class*="item__Container-
 /* Busy time: a small "+N" chip instead of a cramped list. */
 .cc-ghost-chip {
   position: absolute; left: 1px; width: calc(100% - 3px); box-sizing: border-box; pointer-events: auto; cursor: pointer;
-  display: flex; align-items: flex-start; padding: 4px 8px; text-align: left;
+  display: flex; flex-direction: column; align-items: stretch; padding: 4px 8px; text-align: left; overflow: hidden;
   border: 1px dashed #c8c8c8; border-radius: var(--cc-radius-md); background: rgba(250, 250, 250, .92);
   font: 600 12px/1.25 var(--cc-font); color: #8a8a8a;
 }
 .cc-ghost-chip:hover, .cc-ghost-chip:focus-visible { border-color: var(--cc-tertiary); color: var(--cc-text-muted); background: #fff; outline: none; }
 .cc-ghost-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-ghost-chip-label { flex: 0 0 auto; margin-bottom: 3px; }
+.cc-ghost-chip-line { flex: 0 0 16px; font: 400 11.5px/16px var(--cc-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-ghost-chip-time { font-variant-numeric: tabular-nums; opacity: .8; }
+.cc-ghost-chip-more { font-weight: 600; }
 /* Day view: one day gets the full width. */
 .cc-day-off { display: none !important; }
 html.cc-dayview [class*="desktop-date-header__DayCell-sc-"]:not(.cc-day-off) { flex: 1 1 auto !important; width: auto !important; }
@@ -265,6 +269,7 @@ html.cc-on a.cc-nav-active { box-shadow: inset 0 -2px 0 var(--cc-text); }
   background: var(--cc-bg); box-shadow: var(--cc-shadow-lg); display: flex; flex-direction: column;
   animation: cc-slide-in .18s ease-out;
 }
+.cc-drawer-panel:focus { outline: none; } /* focused on open only so Tab starts inside it */
 @keyframes cc-slide-in { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 .cc-drawer-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -344,7 +349,8 @@ html.cc-page-messages [data-cc-col="wrap"] > [data-cc-col="aside"].cc-has-side-p
   overflow-y: auto; max-height: calc(100vh - 140px); position: sticky; top: 120px; align-self: flex-start;
 }
 .cc-has-side-profile > :not(.cc-side-profile) { display: none !important; }
-.cc-side-profile { overflow: visible; padding-bottom: 20px; }
+/* Room at the bottom so the last lines scroll clear of the feedback button. */
+.cc-side-profile { overflow: visible; padding-bottom: 64px; }
 .cc-side-profile > * { margin-left: 16px; margin-right: 16px; }
 .cc-side-profile > .cc-drawer-request { margin: 0; }
 /* Left column: our list replaces Swapcard's chat list and account switcher. */

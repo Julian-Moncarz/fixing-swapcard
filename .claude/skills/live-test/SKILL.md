@@ -45,13 +45,17 @@ Run each check as a script that returns facts. Look at screenshots only to judge
   - blocks are squeezed and ghosts render;
   - after you turn it off again, every block's style matches what it was before (compare property by property; the `style` string can come back in a different order);
   - when your schedule has sessions on days outside the event's dates, one `.cc-offdays` line ("Also on: …") sits above the grid;
-  - a `.cc-ghost-chip` click opens the day view, and Esc exits;
+  - a `.cc-ghost-chip` click opens the day view, and Esc exits; a tall chip lists its sessions as `.cc-ghost-chip-line` rows;
   - finally, restore the user's setting (`cc:showAllSessions`).
 - **Availability:** a drag over a hatched band reopens it and the toast's Undo restores it. Check through `CC.data.availability()`.
 - **Inbox** (`/messages`):
   - rows render, including contacts marked "Connected · no messages yet";
   - selecting a request shows "About the meeting" where a description exists;
-  - **never press A or D here**, and never send those keys from a script: outside a text box they accept or decline the selected request. Check the shortcut's target instead: the `.cc-ib-card` whose `data-cc-entry` equals `CC.inbox.state().selectedKey` holds `[data-cc-act="accept"]` and `[data-cc-act="decline"]`;
+  - with nothing open, the Inbox starts on the first request that needs you and has no chat, never on Swapcard's "Welcome to messages" page;
+  - **never press A or D here, and never type into the page with real keystrokes**: outside a text box those keys accept or decline the selected request. To fill the search box, set `.cc-ib-search`'s value and dispatch an `input` event.
+    - To test the shortcut itself, first replace `CC.data.acceptRequest`, `CC.data.declineRequest` and `CC.mutate` with recording stubs, check all three are replaced, then dispatch synthetic `keydown` events. Reload afterwards to drop the stubs.
+    - Expected: no call for the request picked automatically on open; after you click its row, A calls accept once and a following D does nothing.
+  - "Suggest another time" opens the picker and turns into "Keep their time", which brings the day view back;
   - typing in `.cc-ib-search` keeps focus while attendee results arrive;
   - the right column profile loads;
   - a contact's Message button lands on `/person/…?openConnection=true` with a "Talk to …" box.

@@ -485,6 +485,17 @@
               'aria-label': `${cl.items.length} other sessions. Open day view`, title: 'Open day view',
               style: { top: yOf(cl.start) + 'px', height: hOf(cl.start, cl.end) + 'px' },
             }, h('span', { class: 'cc-ghost-chip-label' }, `${cl.items.length} other sessions`));
+            // A tall block with one line in it says nothing: list what's inside, as many as fit.
+            const rows = Math.floor((hOf(cl.start, cl.end) - 28) / 16);
+            if (rows >= 2) {
+              const sorted = [...cl.items].sort((a, b) => a.start - b.start);
+              const shown = sorted.length > rows ? sorted.slice(0, rows - 1) : sorted;
+              for (const s of shown) {
+                chip.append(h('span', { class: classesFor(s, 'cc-ghost-chip-line') },
+                  h('span', { class: 'cc-ghost-chip-time' }, ui.time(s.start)), ' ', s.title));
+              }
+              if (shown.length < sorted.length) chip.append(h('span', { class: 'cc-ghost-chip-line cc-ghost-chip-more' }, `+${sorted.length - shown.length} more`));
+            }
             chip.addEventListener('click', (e) => { e.stopPropagation(); setDayFocus(key); });
             area.append(chip);
           }
