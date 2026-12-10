@@ -216,6 +216,7 @@
       },
     });
     if (s.maxSeats && s.remainingSeats <= 0) { addBtn.disabled = true; addBtn.textContent = 'Full'; }
+    if (s.end <= CC.now()) { addBtn.disabled = true; addBtn.textContent = 'Ended'; }
     const desc = CC.textFromHtml(s.html);
     const hidden = isHidden(s);
     const fam = familyOf(s);
@@ -422,7 +423,7 @@
     if (!force && intact && sig === lastSig) return;
     rendering = true;
     try {
-      cols.forEach((c) => { c.querySelector(':scope > .cc-ghost-layer')?.remove(); c.querySelector(':scope > .cc-now-line')?.remove(); });
+      cols.forEach((c) => { c.querySelector(':scope > .cc-ghost-layer')?.remove(); });
       lastSig = sig;
       document.documentElement.classList.toggle('cc-ghosts-on', show);
       cols.forEach((c) => { c.__ccGhostSpans = []; });
@@ -443,9 +444,10 @@
         // A column with no date still gets an (empty) layer, so the next DOM change sees it as done.
         if (!key) { col.prepend(h('div', { class: 'cc-ghost-layer' })); return; }
         const layer = h('div', { class: 'cc-ghost-layer', 'aria-label': 'Sessions you are not attending' });
-        // Not attending, not over yet, and not hidden (unless you're looking at hidden ones).
-        const todays = sessions.filter((s) => !s.attending && ui.dayKey(s.start) === key && s.end > now && (showHidden || !isHidden(s, hid)));
-        const classesFor = (s, base) => base + (isHidden(s, hid) ? ' cc-ghost-hidden' : '');
+        // Not attending and not hidden (unless you're looking at hidden ones). Ones that are over
+        // stay on the day, drawn lighter.
+        const todays = sessions.filter((s) => !s.attending && ui.dayKey(s.start) === key && (showHidden || !isHidden(s, hid)));
+        const classesFor = (s, base) => base + (isHidden(s, hid) ? ' cc-ghost-hidden' : '') + (s.end <= now ? ' cc-past' : '');
         // ✕ to hide (or ↺ to unhide) without opening anything.
         const xBtn = (s) => {
           const hiddenNow = isHidden(s, hid);
@@ -455,7 +457,7 @@
         };
         const yOf = (d) => ui.minutes(d) * ppm;
         const hOf = (a, b) => Math.max(18, ((b - a) / 60000) * ppm - 4);
-        const label = (s) => `${s.title}, ${ui.range(s.start, s.end)}, not attending`;
+        const label = (s) => `${s.title}, ${ui.range(s.start, s.end)}, ${s.end <= now ? 'ended' : 'not attending'}`;
 
         const area = h('div', { class: 'cc-ghost-area', style: { right: '2px' } });
         layer.append(area);
@@ -481,7 +483,7 @@
             }
           } else {
             const chip = h('button', {
-              type: 'button', class: 'cc-ghost-chip',
+              type: 'button', class: 'cc-ghost-chip' + (cl.end <= now ? ' cc-past' : ''),
               'aria-label': `${cl.items.length} other sessions. Open day view`, title: 'Open day view',
               style: { top: yOf(cl.start) + 'px', height: hOf(cl.start, cl.end) + 'px' },
             }, h('span', { class: 'cc-ghost-chip-label' }, `${cl.items.length} other sessions`));
@@ -508,7 +510,6 @@
         });
       });
       cols.forEach((c) => { scaleBlocks(c); fitBlocks(c); });
-      drawNowLine(cols, days, ppm);
       scrollToMorning(wrapper, ppm);
     } catch (e) {
       CC.warn('calendar', e);
@@ -533,20 +534,12 @@
     scrolledToMorning = true;
   };
 
-  // A "now" line across today's column.
-  const drawNowLine = (cols, days, ppm) => {
-    const now = CC.now();
-    cols.forEach((col, i) => {
-      col.querySelector(':scope > .cc-now-line')?.remove();
-      if (days[i] !== ui.dayKey(now)) return;
-      col.append(h('div', { class: 'cc-now-line', style: { top: ui.minutes(now) * ppm + 'px' }, 'aria-hidden': 'true' }));
-    });
-  };
+  // No "now" line of our own: Swapcard draws one, and two lines read as a glitch.
   setInterval(() => {
     if (!isCalendarPage() || document.hidden) return;
     const wrapper = document.querySelector(sc('styles__ColumnsWrapper'));
     if (!wrapper || !sessionsCache.length) return;
-    // Re-render so sessions that just ended drop off and the line moves.
+    // Re-render so sessions that just ended turn lighter.
     render(true);
   }, 5 * 60 * 1000);
 

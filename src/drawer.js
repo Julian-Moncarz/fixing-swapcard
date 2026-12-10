@@ -23,15 +23,17 @@
   const pathFor = (v) => `/event/${CC.route().slug}/${{ session: 'planning', meeting: 'meeting' }[v.kind] || 'person'}/${v.id}`;
   const HIDDEN_FIELDS = /visibility in attendee data sheet/i;
 
-  let root, body, titleEl, backBtn, current = null, stack = [], openToken = 0;
+  let root, body, titleEl, backBtn, fullLink, current = null, stack = [], openToken = 0;
 
   const build = () => {
     if (root) return;
     titleEl = h('div', { class: 'cc-drawer-title' }, 'Profile');
     backBtn = h('button', { class: 'cc-icon-btn', type: 'button', 'aria-label': 'Back', hidden: true }, '←');
     backBtn.addEventListener('click', () => { const prev = stack.pop(); if (prev) show(prev, { push: false }); });
-    const fullLink = h('a', { class: 'cc-btn cc-btn-ghost', href: '#', title: 'Open Swapcard’s full page for this' }, 'Full page ↗');
+    fullLink = h('a', { class: 'cc-btn cc-btn-ghost', href: '#', title: 'Open Swapcard’s full page for this' }, 'Full page ↗');
     fullLink.addEventListener('click', (e) => {
+      // ⌘-click, Ctrl-click, Shift-click: the browser opens the real link (new tab or window).
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
       if (!current) return;
       const path = pathFor(current);
@@ -308,7 +310,7 @@
           onClick: async () => {
             pickSlot.replaceChildren(CC.booking.panel({ id: other.id, firstName: first }, () => pickSlot.replaceChildren(), {
               sendLabel: 'Move meeting here',
-              onSend: async (slot, placeId, message) => { await CC.data.rescheduleMeeting({ meetingId: m.id, slotId: slot.id, placeId, description: message }); ui.toast('Meeting moved', 'success'); setTimeout(reopen, 800); },
+              onSend: async (slot, placeId, message) => { await CC.data.rescheduleMeeting({ meetingId: m.id, slotId: slot.id, placeId, description: message || m.description || '' }); ui.toast('Meeting moved', 'success'); setTimeout(reopen, 800); },
             }));
           },
         }),
@@ -360,6 +362,7 @@
     if (push && wasOpen && current && !(current.kind === view.kind && current.id === view.id)) stack.push(current);
     if (!wasOpen) stack = [];
     current = view;
+    fullLink.href = pathFor(view); // a real address, so "Open in new tab" lands on this page
     backBtn.hidden = !stack.length;
     const token = ++openToken;
     titleEl.textContent = 'Loading…';

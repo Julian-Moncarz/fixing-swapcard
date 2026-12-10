@@ -38,7 +38,7 @@ Run each check as a script that returns facts. Look at screenshots only to judge
 - **Schedule** (`/my-schedule`):
   - the nav shows Schedule and Inbox, inline; `[data-cc-navbox]` and `[data-cc-topbar]` exist;
   - `[data-cc-col]` is `wrap,aside,main`;
-  - the now line and `.cc-day-info` render;
+  - `.cc-day-info` renders, and sessions that are over carry `.cc-past` (there is no now line of ours; Swapcard draws its own);
   - availability bands `.cc-avail-off` and `.cc-avail-hint` render;
   - **no redraw loop:** a MutationObserver counting changes over 3 idle seconds reports 0.
 - **Calendar (grey sessions):** turn on "Show sessions I'm not attending" (`.cc-allsessions-toggle input`):

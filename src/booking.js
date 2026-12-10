@@ -168,6 +168,9 @@
           try { places = await CC.data.places(slot.id, [person.id]); } catch (e) { CC.warn('places', e); }
           if (!chosen || chosen.slot !== slot) return;
           const msg = h('textarea', { class: 'cc-fb-text cc-small-text', rows: '3', maxlength: '500', placeholder: `Optional message to ${name}` });
+          // What the meeting is about: shown on the meeting itself, to both of you. A reschedule
+          // has no separate field (its one box is the meeting's description).
+          const desc = opts.onSend ? null : h('input', { type: 'text', class: 'cc-fb-text cc-small-text cc-p-desc', maxlength: '200', placeholder: 'What’s it about? (optional, shown on the meeting)', 'aria-label': 'Meeting description' });
           const placeList = h('div', { class: 'cc-p-places', role: 'radiogroup', 'aria-label': 'Where' }, places.map((pl, i) => {
             const input = h('input', { type: 'radio', name: radioName, value: pl.id });
             if (i === 0) { input.checked = true; chosen.placeId = pl.id; }
@@ -183,7 +186,7 @@
                 box.replaceChildren(h('div', { class: 'cc-request-done' }, `Moved to ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
                 return;
               }
-              await CC.data.createMeeting({ personIds: [person.id], slotId: slot.id, placeId: chosen.placeId, message: msg.value.trim() });
+              await CC.data.createMeeting({ personIds: [person.id], slotId: slot.id, placeId: chosen.placeId, message: msg.value.trim(), description: desc.value.trim() });
               box.replaceChildren(h('div', { class: 'cc-request-done' }, `Meeting request sent to ${name} for ${ui.day(slot.start)} ${ui.range(slot.start, slot.end)} ✓`));
               ui.toast('Meeting request sent', 'success');
             },
@@ -192,6 +195,7 @@
           details.replaceChildren(
             h('div', { class: 'cc-p-label' }, `${ui.day(slot.start)} · ${ui.range(slot.start, slot.end)}`),
             places.length ? placeList : h('div', { class: 'cc-empty' }, 'No meeting spot is free at that time. Pick another time.'),
+            ...(desc ? [desc] : []),
             msg,
             h('div', { class: 'cc-row' }, send, ui.button('Cancel', { variant: 'ghost', onClick: async () => onClose && onClose() })));
         };
