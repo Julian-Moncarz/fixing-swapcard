@@ -110,9 +110,10 @@
       }
     }`,
 
-    requests: `query CalmerCardRequests($status: Core_RequestStatus!) {
-      reqs: Core_requests(cursor: { first: 100 }, filters: { shouldRequestStatusIn: [$status] }) {
+    requests: `query CalmerCardRequests($status: Core_RequestStatus!, $after: String) {
+      reqs: Core_requests(cursor: { first: 100, after: $after }, filters: { shouldRequestStatusIn: [$status] }) {
         totalCount
+        pageInfo { hasNextPage endCursor }
         nodes {
           __typename
           ... on Core_RequestInterface {
@@ -416,9 +417,19 @@
     async requestsWithStatus(status) {
       const ev = await data.event();
       return cached('requests:' + status + ':' + ((ev && ev.id) || ''), 20e3, async () => {
-        const r = await CC.query(Q.requests, { status });
-        return r.reqs.nodes
-          .filter((n) => n.id && (!n.event || !ev || n.event.id === ev.id || n.event.slug === ev.slug))
+        // The list covers every event you've been to, 100 at a time. Read on (a few pages at
+        // most) so this event's requests aren't cut off by older ones.
+        const nodes = [];
+        for (let after = null, page = 0; page < 5; page++) {
+          const r = await CC.query(Q.requests, { status, after });
+          nodes.push(...r.reqs.nodes);
+          if (!r.reqs.pageInfo || !r.reqs.pageInfo.hasNextPage || !r.reqs.pageInfo.endCursor) break;
+          after = r.reqs.pageInfo.endCursor;
+        }
+        const seen = new Set();
+        return nodes
+          .filter((n) => n.id && !seen.has(n.id) && seen.add(n.id))
+          .filter((n) => !n.event || !ev || n.event.id === ev.id || n.event.slug === ev.slug)
           .map((n) => ({
             id: n.id,
             type: n.__typename.replace('Core_', ''), // ConnectionRequestReceived, MeetingRequestReceived, ...

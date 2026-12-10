@@ -60,7 +60,6 @@ A specific list of the friction in Swapcard's attendee web app (app.swapcard.com
 
 1. In Agenda you scroll through ten full cards to compare them.
 2. There's no way to say "not interested" in a session, so the same twenty Office Hours show up every time you look.
-3. Sessions that already ended stay on the list.
 
 **Calmer Card:** busy times collapse into one "N other sessions" block; clicking it opens a full-width day view where each session is a real block side by side. ✕ hides a session ("Not for me"), "Hide all 'Office hours' (19)" hides a whole family, with Undo, and a "Show hidden" switch brings them back. Sessions that have ended stay on the day, drawn lighter.
 

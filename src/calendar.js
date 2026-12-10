@@ -402,24 +402,8 @@
       const id = (a.getAttribute('href').match(/\/planning\/([^/?#]+)/) || [])[1];
       if (!id) continue;
       const title = (b.querySelector('[class*="item__Title-sc-"]') || a).textContent.trim();
-      const x = h('button', { type: 'button', class: 'cc-own-x', title: 'Leave this session', 'aria-label': 'Leave ' + title }, '✕');
-      x.dataset.ccDropId = id;
-      x.addEventListener('click', async (e) => {
-        e.preventDefault(); e.stopPropagation();
-        ui.hideHoverCard();
-        x.disabled = true;
-        try {
-          const nowAttending = await CC.data.toggleSession(id);
-          if (!nowAttending) {
-            ui.toast(`Left “${title}”`, 'info', 6000, { label: 'Undo', fn: () => CC.data.toggleSession(id).catch((err) => ui.toast('Couldn’t undo: ' + err.message, 'error')) });
-          }
-        } catch (err) {
-          x.disabled = false;
-          ui.toast('Couldn’t leave that session: ' + (err.message || err), 'error', 6000);
-        }
-      });
       b.classList.add('cc-own-session');
-      b.append(x);
+      b.append(ui.dropButton({ kind: 'session', id, title }));
     }
   };
   const unscaleBlocks = () => {

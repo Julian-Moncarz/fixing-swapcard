@@ -90,7 +90,11 @@
     const router = window.next && window.next.router;
     if (!router) return;
     redirecting = true;
-    router.replace(schedulePath()).catch(() => {}).finally(() => { redirecting = false; });
+    // Only if you're registered: Swapcard sends everyone else from My Schedule back to Home,
+    // and the two redirects would chase each other.
+    CC.data.event().catch(() => null)
+      .then((ev) => (ev && ev.me && ['home', 'plannings'].includes(CC.route().page) ? router.replace(schedulePath()) : null))
+      .catch(() => {}).finally(() => { redirecting = false; });
   };
 
   // Put the nav just after the event switcher in the top bar.

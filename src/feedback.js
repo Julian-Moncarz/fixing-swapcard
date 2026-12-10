@@ -148,7 +148,22 @@
         u.searchParams.set('title', 'UI feedback: ' + firstLine);
         u.searchParams.set('body', body);
         u.searchParams.set('labels', 'feedback');
+        // GitHub refuses very long links. Send what fits and keep the full text here to copy.
+        let cut = false;
+        if (u.toString().length > 6000) {
+          cut = true;
+          let keep = comment.length;
+          while (keep > 200 && u.toString().length > 6000) {
+            keep = Math.floor(keep * 0.8);
+            u.searchParams.set('body', body.replace(comment, () => comment.slice(0, keep) + '…\n\n_(Cut short: the rest didn’t fit in the link. Paste the full text here.)_'));
+          }
+        }
         window.open(u.toString(), '_blank', 'noopener');
+        if (cut) {
+          ui.toast('GitHub opened, but your comment was too long for the link. It is still in the box: copy it and paste it into the issue.', 'info', 12000);
+          text.focus(); text.select();
+          return;
+        }
         ui.toast(shot && copied ? 'GitHub opened. Paste the screenshot (⌘V) into the issue, then submit.' : 'GitHub opened in a new tab. Submit the issue there.', 'success', 8000);
         text.value = ''; shot = null; shotArea.replaceChildren(); addShot.textContent = '📸 Add screenshot';
         close();

@@ -454,7 +454,7 @@
       }
       // Only now hide Swapcard's own list: if loading had failed, theirs would still be there.
       const left = CC.layoutColumns().asides[0];
-      if (left) left.classList.add('cc-ib-owned');
+      if (left && isMessagesPage()) left.classList.add('cc-ib-owned'); // (you may have left while this loaded)
       const busy = document.querySelector('.cc-ib-pin .cc-p-book, .cc-ib-solo .cc-p-book') || (document.activeElement && document.activeElement.closest && document.activeElement.closest('.cc-ib-card'));
       if (sig === lastSig && listEl && listEl.childElementCount) return; // nothing changed (mount() restores a missing card)
       lastSig = sig;
@@ -493,7 +493,9 @@
   document.addEventListener('keydown', (e) => {
     if (!isMessagesPage() || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
-    if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) {
+    // Typing anywhere (any kind of editable box, also inside a shadow root) is never a shortcut.
+    const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+    if (typing(t) || (e.composedPath && e.composedPath().some(typing))) {
       if (e.key === 'Escape' && t.classList.contains('cc-ib-search')) { t.blur(); }
       return;
     }
@@ -518,9 +520,23 @@
       const acts = CC.$$('[data-cc-act]', card);
       // One answer per request: once Accept or Decline is on its way, the other key does nothing.
       if (acts.length !== 2 || acts.some((b) => b.disabled) || card.dataset.ccAnswering) return;
+      const act = acts.find((b) => b.dataset.ccAct === (key === 'a' ? 'accept' : 'decline'));
+      // Declining can't be undone and tells the person, so D asks once: press it again to decline.
+      if (key === 'd' && !(card.dataset.ccDeclineArmed && Date.now() - +card.dataset.ccDeclineArmed < 4000)) {
+        card.dataset.ccDeclineArmed = String(Date.now());
+        act.classList.add('cc-armed');
+        const label = act.textContent;
+        act.textContent = 'Press D again to decline';
+        const rest = () => { if (act.classList.contains('cc-armed')) { act.classList.remove('cc-armed'); act.textContent = label; } };
+        // Back to "Decline" before the click is handled, so the button never keeps the question as its name.
+        act.addEventListener('click', rest, { capture: true, once: true });
+        setTimeout(() => { rest(); delete card.dataset.ccDeclineArmed; }, 4000);
+        return;
+      }
+      if (key === 'a') delete card.dataset.ccDeclineArmed;
       card.dataset.ccAnswering = '1';
       setTimeout(() => { delete card.dataset.ccAnswering; }, 5000);
-      acts.find((b) => b.dataset.ccAct === (key === 'a' ? 'accept' : 'decline')).click();
+      act.click();
     }
     else if (key === 'r') {
       const box = CC.layoutColumns().main && CC.layoutColumns().main.querySelector('textarea, [contenteditable="true"], input[type="text"]');
@@ -535,7 +551,12 @@
   let lastChannel = currentChannelId();
   CC.on('route', () => {
     refreshCounts();
-    if (!isMessagesPage()) { requestOnly = null; lastChannel = null; autoPicked = false; autoSelected = false; state.selectedKey = null; return; }
+    if (!isMessagesPage()) {
+      requestOnly = null; lastChannel = null; autoPicked = false; autoSelected = false; state.selectedKey = null;
+      // Marks we put on Swapcard's columns: React may reuse those elements for the next page.
+      CC.$$('.cc-ib-owned, .cc-ib-solo-on, .cc-has-side-profile').forEach((el) => el.classList.remove('cc-ib-owned', 'cc-ib-solo-on', 'cc-has-side-profile'));
+      return;
+    }
     // You moved to a conversation some other way (a link, Back): show it, not the card that was selected.
     const ch = currentChannelId();
     if (requestOnly && ch && ch !== lastChannel) requestOnly = null;
@@ -552,6 +573,6 @@
   CC.on('event-changed', () => { state.entries = []; state.agenda = []; state.people = { query: '', results: [] }; state.selectedKey = null; requestOnly = null; lastSig = ''; });
   CC.on('requests-changed', () => { refreshCounts(); setTimeout(() => refresh(true), 300); });
   CC.on('drawer-closed', () => { CC.data.invalidate('requests'); refreshCounts(); if (isMessagesPage()) refresh(true); });
-  setInterval(() => { if (!document.hidden) { refreshCounts(); if (isMessagesPage()) refresh(true); } }, 30000);
+  setInterval(() => { if (!document.hidden && CC.isReady && CC.route().slug) { refreshCounts(); if (isMessagesPage()) refresh(true); } }, 30000);
   CC.waitFor(() => CC.clients().main, { timeout: 30000 }).then((ok) => ok && refreshCounts());
 })();

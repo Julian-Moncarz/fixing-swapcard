@@ -302,6 +302,10 @@ html.cc-on a.cc-nav-active { box-shadow: inset 0 -2px 0 var(--cc-text); }
 /* ---------- drawer ---------- */
 .cc-drawer[hidden] { display: none; }
 .cc-drawer { position: fixed; inset: 0; z-index: calc(var(--cc-z-modal) - 1); }
+/* Swapcard's "new notifications" card floats above everything in the corner the panel uses. */
+.cc-drawer-open [class*="NewNotificationsPopupWrapper-sc-"] { visibility: hidden; }
+/* A button that has asked "are you sure?" and is waiting for the second click or key. */
+.cc-btn.cc-armed { background: var(--cc-danger-container); color: var(--cc-danger); border-color: var(--cc-danger); }
 .cc-drawer-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .18); }
 .cc-drawer-panel {
   position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100vw);
@@ -566,7 +570,7 @@ html.cc-drawer-open .cc-fb-button { display: none; }
 }
 .cc-avail-hint {
   position: absolute; left: 4px; top: 44px; z-index: 4; display: flex; align-items: center; gap: 6px;
-  font: 400 12px var(--cc-font); color: var(--cc-text-muted); max-width: 150px; line-height: 1.3;
+  font: 400 11px var(--cc-font); color: var(--cc-text-muted); max-width: 190px; line-height: 1.3;
 }
 .cc-avail-swatch {
   flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px dashed rgba(100, 116, 139, .6);

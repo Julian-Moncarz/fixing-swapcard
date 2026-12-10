@@ -160,11 +160,15 @@
   };
 
   // ---------- ✕ on something on your schedule ----------
-  // item: { kind: 'session' | 'meeting', id, title }. A session is left at once (with Undo). A
-  // meeting reaches another person, so the first click only says what will happen ("Cancel
-  // meeting?") and a second click does it. opts.onDone runs after it worked.
+  // item: { kind: 'session' | 'meeting', id, title }. opts.onDone runs after it worked.
+  //  - A session is left at once, with Undo. Unless it is full: your seat would go to someone
+  //    else and Undo couldn't get it back, so that asks first.
+  //  - A meeting reaches another person, so the first click only says what will happen
+  //    ("Cancel meeting?") and a second click does it.
+  // The question goes away after 4 seconds, or when the pointer leaves the block.
   ui.dropButton = (item, opts = {}) => {
-    const x = h('button', { type: 'button', class: 'cc-own-x', title: item.kind === 'session' ? 'Leave this session' : 'Cancel or decline this meeting', 'aria-label': (item.kind === 'session' ? 'Leave ' : 'Cancel or decline ') + item.title }, '✕');
+    const isSession = item.kind === 'session';
+    const x = h('button', { type: 'button', class: 'cc-own-x', title: isSession ? 'Leave this session' : 'Cancel or decline this meeting', 'aria-label': (isSession ? 'Leave ' : 'Cancel or decline ') + item.title }, '✕');
     const restLabel = x.getAttribute('aria-label'), restTitle = x.title;
     // calendar.js compares this with the block's current link, since React reuses blocks.
     x.dataset.ccDropId = item.id;
@@ -172,49 +176,62 @@
     x.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
     let plan = null, armedAt = 0, busy = false, timer = null;
     const disarm = () => { plan = null; clearTimeout(timer); x.classList.remove('cc-own-x-armed'); x.textContent = '✕'; x.setAttribute('aria-label', restLabel); x.title = restTitle; };
-    // What ✕ means for this meeting, the same rules as the meeting's side panel.
+    const arm = (p) => {
+      plan = p; armedAt = Date.now();
+      x.classList.add('cc-own-x-armed'); x.textContent = p.ask;
+      // Say the whole question to hover and to screen readers.
+      x.setAttribute('aria-label', p.full); x.title = p.full;
+      clearTimeout(timer);
+      timer = setTimeout(disarm, 4000);
+      // Moving away is changing your mind: coming back to click the title must not confirm.
+      const host = x.parentElement;
+      if (host) host.addEventListener('mouseleave', () => { if (plan === p && !busy) disarm(); }, { once: true });
+    };
+    const leave = async () => {
+      const nowAttending = await CC.data.toggleSession(item.id);
+      if (nowAttending) return false; // it was a toggle and you weren't in it: nothing was left
+      ui.toast(`Left “${item.title}”`, 'info', 6000, { label: 'Undo', fn: () => CC.data.toggleSession(item.id).catch((err) => ui.toast('Couldn’t undo: ' + err.message, 'error')) });
+      return true;
+    };
+    // What ✕ means right now, or a message saying why it means nothing.
     const planFor = async () => {
+      if (isSession) {
+        // Asked fresh each time: the calendar's list is kept for a minute and may be behind.
+        const s = await CC.data.session(item.id).catch(() => null);
+        // Couldn't check whether it's full, so ask rather than risk giving a seat away.
+        if (!s) return { ask: 'Leave?', full: `Leave ${item.title}? Click again to confirm.`, run: leave };
+        // Leaving is a toggle underneath, so never "leave" something you're no longer in.
+        if (!s.attending) return { say: 'You already left that session.' };
+        const full = s.maxSeats && s.remainingSeats != null && s.remainingSeats <= 0;
+        if (!full) return { now: true, run: leave };
+        return { ask: 'Full. Leave?', full: `${item.title} is full, so you may not get your place back. Click again to leave.`, run: leave };
+      }
       const [m, reqs] = await Promise.all([CC.data.meeting(item.id), CC.data.requests().catch(() => [])]);
       const req = (reqs || []).find((r) => r.meeting && r.meeting.id === m.id);
       const p = CC.dropPlan(m, !!req, CC.now());
-      if (!p) return null;
-      if (CC.meetingState(m, CC.now()).over) return { over: true };
-      return { ...p, run: () => CC.data.dropMeeting(p, m, req) };
+      if (!p) return { say: 'That meeting is already cancelled or declined.' };
+      if (CC.meetingState(m, CC.now()).over) return { say: 'That meeting is already over.' };
+      return { ...p, full: `${p.ask.replace('?', '')} your ${item.title}? Click again to confirm.`, run: async () => { await CC.data.dropMeeting(p, m, req); ui.toast(p.done); return true; } };
     };
     x.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
       ui.hideHoverCard();
       if (busy) return;
       try {
-        if (item.kind === 'session') {
-          busy = true; x.disabled = true;
-          const nowAttending = await CC.data.toggleSession(item.id);
-          if (!nowAttending) ui.toast(`Left “${item.title}”`, 'info', 6000, { label: 'Undo', fn: () => CC.data.toggleSession(item.id).catch((err) => ui.toast('Couldn’t undo: ' + err.message, 'error')) });
-          busy = false; x.disabled = false;
-          if (!nowAttending && opts.onDone) opts.onDone();
-          return;
-        }
-        if (!plan) {
+        let p = plan;
+        if (!p) {
           busy = true;
-          const p = await planFor();
+          p = await planFor();
           busy = false;
-          if (!p) { ui.toast('That meeting is already cancelled or declined.'); return; }
-          if (p.over) { ui.toast('That meeting is already over.'); return; }
-          plan = p; armedAt = Date.now();
-          x.classList.add('cc-own-x-armed'); x.textContent = p.ask;
-          // Say the whole question, with the person, to hover and to screen readers.
-          const full = `${p.ask.replace('?', '')} your ${item.title}? Click again to confirm.`;
-          x.setAttribute('aria-label', full); x.title = full;
-          timer = setTimeout(() => { if (x.isConnected) disarm(); }, 4000);
-          return;
+          if (p.say) { ui.toast(p.say); return; }
+          if (!p.now) { arm(p); return; }
+        } else if (Date.now() - armedAt < 600) {
+          return; // the second half of a double-click is not a confirmation
         }
-        // The second half of a double-click is not a confirmation.
-        if (Date.now() - armedAt < 600) return;
-        const p = plan;
         busy = true; x.disabled = true; clearTimeout(timer);
-        await p.run();
-        ui.toast(p.done);
-        CC.emit('schedule-changed');
+        const did = await p.run();
+        if (!did) { busy = false; x.disabled = false; disarm(); return; }
+        if (!isSession) CC.emit('schedule-changed'); // (leaving a session announces itself in data.js)
         if (opts.onDone) opts.onDone();
       } catch (err) {
         busy = false; x.disabled = false; disarm();

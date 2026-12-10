@@ -229,7 +229,21 @@
     const toggle = ui.button(s.attending ? 'Remove from schedule' : 'Add to schedule', {
       variant: s.attending ? 'secondary' : 'primary',
       onClick: async () => {
+        // A full session gives your seat away for good, so removing it asks once first.
+        const full = s.attending && s.maxSeats && s.remainingSeats != null && s.remainingSeats <= 0;
+        const armedFor = toggle.dataset.ccArmed ? Date.now() - +toggle.dataset.ccArmed : -1;
+        if (full && armedFor >= 0 && armedFor < 600) return; // the second half of a double-click is not a yes
+        if (full && !(armedFor >= 0 && armedFor < 6000)) {
+          toggle.dataset.ccArmed = String(Date.now());
+          toggle.classList.add('cc-armed');
+          toggle.textContent = 'It’s full. Remove anyway?';
+          setTimeout(() => { if (toggle.isConnected && toggle.classList.contains('cc-armed')) { toggle.classList.remove('cc-armed'); delete toggle.dataset.ccArmed; toggle.textContent = 'Remove from schedule'; } }, 6000);
+          return;
+        }
+        toggle.classList.remove('cc-armed'); delete toggle.dataset.ccArmed;
         const now = await CC.data.toggleSession(s.id);
+        // Keep the seat count in step with what you just did, so the "full" question stays right.
+        if (s.remainingSeats != null && now !== s.attending) s.remainingSeats = Math.max(0, s.remainingSeats + (now ? -1 : 1));
         s.attending = now;
         toggle.textContent = now ? 'Remove from schedule' : 'Add to schedule';
         toggle.className = 'cc-btn ' + (now ? 'cc-btn-secondary' : 'cc-btn-primary');
@@ -238,6 +252,8 @@
       },
     });
     if (!s.attending && s.maxSeats && s.remainingSeats <= 0) { toggle.disabled = true; toggle.textContent = 'Full'; }
+    // Holding Enter must not answer the "it's full" question.
+    toggle.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
     const status = h('div', { class: 'cc-p-status' }, s.attending ? 'In your schedule ✓' : '');
     const desc = CC.safeHtml(s.html);
     CC.fill(body,
@@ -295,7 +311,8 @@
     const status = h('div', { class: 'cc-mt-status' });
     const actions = h('div', { class: 'cc-row' });
     const pickSlot = h('div', { class: 'cc-p-slot' });
-    const reopen = () => show({ kind: 'meeting', id: m.id }, { push: false });
+    // Refresh the panel after an action, unless you closed it or moved on in the meantime.
+    const reopen = () => { if (root && !root.hidden && current && current.kind === 'meeting' && current.id === m.id) show({ kind: 'meeting', id: m.id }, { push: false }); };
     if (gone) {
       status.textContent = 'This meeting was cancelled or declined.';
     } else if (incoming) {
@@ -422,6 +439,8 @@
     const view = url.origin === location.origin && viewFor(url.pathname);
     // Links into another event open normally (our panel loads data for the current event).
     if (!view || url.pathname.split('/')[2] !== CC.route().slug) return;
+    // A link that carries an intent (Swapcard's "Message" opens the chat on the profile) is Swapcard's.
+    if (url.searchParams.has('openConnection')) return;
     e.preventDefault();
     e.stopPropagation();
     ui.hideHoverCard();

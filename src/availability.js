@@ -65,7 +65,7 @@
     if (!row || row.querySelector(':scope > .cc-avail-hint')) return;
     row.append(h('div', { class: 'cc-avail-hint' },
       h('span', { class: 'cc-avail-swatch', 'aria-hidden': 'true' }),
-      'Drag empty time to block it for 1:1s. Click it to find people free then.'));
+      'Drag empty time to block it. Click it to find who’s free then.'));
   };
 
   // ---------- dragging ----------

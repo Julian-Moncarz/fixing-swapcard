@@ -72,6 +72,7 @@
   const targetAt = (d, e) => {
     let best = null, bestD = Infinity;
     for (const t of d.targets || []) {
+      if (!t.col.isConnected || t.col.dataset.ccDayKey !== ui.dayKey(t.slot.start)) continue; // the column now shows another day
       const cr = t.col.getBoundingClientRect();
       if (e.clientX < cr.left || e.clientX > cr.right) continue;
       const r = t.el.getBoundingClientRect();
@@ -124,6 +125,7 @@
     CC.$$('.cc-mv-target').forEach((el) => { if (el !== t.el) el.remove(); });
     t.el.classList.add('cc-mv-hot');
     tip.hidden = true;
+    document.documentElement.classList.remove('cc-moving'); // the drag is over: a normal pointer for the question
     ask(d.meeting, t.slot, e);
   };
 

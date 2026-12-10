@@ -39,12 +39,11 @@
   const mySlots = async () => (await CC.data.availability()).filter((s) => s.state === 'AVAILABLE' && s.end > CC.now());
 
   // ---------- the bar and its calendar ----------
-  let bar = null, panel = null, panelOpen = false, freshOpen = false, dayIdx = 0, sig = '', slotsCache = null;
-  const close = () => { panelOpen = false; if (panel) panel.hidden = true; };
+  let bar = null, panel = null, panelOpen = false, freshOpen = false, dayIdx = 0, sig = '';
+  const close = () => { panelOpen = false; if (panel) panel.hidden = true; if (bar) CC.$$('[aria-expanded]', bar).forEach((b) => b.setAttribute('aria-expanded', 'false')); };
 
   const drawPanel = async () => {
     const [slots, agenda] = await Promise.all([mySlots(), CC.data.agenda().catch(() => [])]);
-    slotsCache = slots;
     if (!panelOpen) return;
     const chosen = new Set(want || selectedIds());
     const keys = [...new Set(slots.map((s) => ui.dayKey(s.start)))].sort();
@@ -111,16 +110,18 @@
       onClick: async () => {
         panelOpen = !panelOpen;
         panel.hidden = !panelOpen;
+        toggle.setAttribute('aria-expanded', String(panelOpen));
         if (panelOpen) { freshOpen = true; CC.fill(panel, h('div', { class: 'cc-muted cc-small' }, 'Loading your day…')); await drawPanel(); }
       },
     });
+    toggle.setAttribute('aria-expanded', String(panelOpen));
     if (!ids.length) { CC.fill(bar, toggle); return; }
     const label = h('span', { class: 'cc-ff-label' }, 'People free at…');
     const clear = h('button', { type: 'button', class: 'cc-icon-btn', title: 'Show everyone again', 'aria-label': 'Show everyone again' }, '✕');
     clear.addEventListener('click', () => { close(); go(CC.route().id, []); });
     CC.fill(bar, label, toggle, clear);
     try {
-      const slots = slotsCache || (slotsCache = await mySlots());
+      const slots = await mySlots(); // CC.data keeps it for a minute and drops it when your schedule changes
       if (sig !== s) return;
       const mine = slots.filter((x) => ids.includes(x.id));
       if (!mine.length) { label.textContent = `People free at ${ids.length} time${ids.length > 1 ? 's' : ''} you picked`; return; }
@@ -131,9 +132,7 @@
   CC.on('route', update);
   CC.on('dom', update);
   window.addEventListener('popstate', () => setTimeout(update, 100));
-  CC.on('availability-changed', () => { slotsCache = null; });
-  CC.on('schedule-changed', () => { slotsCache = null; });
-  CC.on('event-changed', () => { slotsCache = null; sig = ''; });
+  CC.on('event-changed', () => { sig = ''; });
 
   CC.findFree = { open, update };
 })();
