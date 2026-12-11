@@ -246,7 +246,7 @@
   // range: optional { from, to } in minutes since midnight (otherwise fitted to the content).
   // selectedIds: a Set, for grids where several slots can be picked. slotVerb: the tooltip verb.
   // drop: true puts a hover ✕ on your own upcoming meetings and sessions (ui.dropButton).
-  ui.dayGrid = ({ days, items, slots, selectedSlotId, onPick, pxPerMin = 1.4, range = null, drop = false, selectedIds = null, slotVerb = 'Book' }) => {
+  ui.dayGrid = ({ days, items, slots, selectedSlotId, onPick, pxPerMin = 1.4, range = null, drop = false, selectedIds = null, slotVerb = 'Book', busy = null }) => {
     const byDay = (arr, key) => arr.filter((x) => ui.dayKey(x.start) === key);
     const all = items.concat(slots);
     const mins = all.map((x) => ui.minutes(x.start));
@@ -313,11 +313,15 @@
       for (const s of byDay(slots, day.key)) {
         // Swapcard counts a slot as free even if you're in a session then; flag those.
         const clash = dayItems.find((it) => it.start < s.end && it.end > s.start && CC.takesTime(it));
+        // busy: what the other person has on then (CC.data.slotConflicts). Still bookable.
+        const theirs = (busy && busy.get(s.id)) || null;
+        const note = clash && theirs ? ' · you’re both busy' : clash ? ' · overlaps' : theirs ? ' · they’re busy' : '';
         const b = place(h('button', {
           type: 'button',
-          class: 'cc-grid-slot' + (s.id === selectedSlotId || (selectedIds && selectedIds.has(s.id)) ? ' cc-selected' : '') + (clash ? ' cc-grid-clash' : ''),
-          title: slotVerb + ' ' + ui.range(s.start, s.end) + (clash ? `\nOverlaps: ${clash.title}` : ''),
-        }, ui.time(s.start), clash ? h('span', { class: 'cc-clash-note' }, ' · overlaps') : null), s);
+          class: 'cc-grid-slot' + (s.id === selectedSlotId || (selectedIds && selectedIds.has(s.id)) ? ' cc-selected' : '') + (clash ? ' cc-grid-clash' : '') + (theirs ? ' cc-grid-theirs' : ''),
+          title: slotVerb + ' ' + ui.range(s.start, s.end) + (clash ? `\nOverlaps: ${clash.title}` : '')
+            + (theirs ? `\nThey’re in: ${[...new Set(theirs.map((t) => t.title))].join(', ')}` : ''),
+        }, ui.time(s.start), note ? h('span', { class: 'cc-clash-note' }, note) : null), s);
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onPick(s); });
         col.append(b);
       }

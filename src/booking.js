@@ -43,6 +43,14 @@
     return { peopleIds, slots: await CC.data.mutualSlots(peopleIds) };
   };
 
+  // What the other people have on at each slot (their sessions), or null if we couldn't find out.
+  // It never holds the picker up: on an error, or after 2.5 seconds, the slots show as Swapcard
+  // reports them.
+  const loadBusy = (slots, peopleIds) => Promise.race([
+    CC.data.slotConflicts(slots.map((s) => s.id), peopleIds).catch((e) => { CC.warn('slot conflicts', e); return null; }),
+    CC.sleep(2500).then(() => null),
+  ]);
+
   // ---- clicking Swapcard's matching chip ----
   const sameTime = (btn, date, zone) => {
     const m = btn.textContent.trim().match(TIME_RE);
@@ -128,7 +136,10 @@
   };
 
   // ---- shared calendar picker: day tabs + a day grid of your agenda and mutual free slots ----
-  const picker = ({ slots, agenda, onPick, selectedId }) => {
+  // busy: Map(slotId -> what the other person has on then), from loadBusy. Those slots stay
+  // pickable but are drawn as taken, and the day tabs count only the clear ones.
+  const picker = ({ slots, agenda, onPick, selectedId, busy = null }) => {
+    const clear = (s) => !(busy && busy.has(s.id));
     const wrap = h('div', { class: 'cc-book' });
     const keys = [...new Set(slots.map((s) => ui.dayKey(s.start)))].sort();
     const days = keys.map((k) => ({ key: k, label: ui.day(slots.find((s) => ui.dayKey(s.start) === k).start) }));
@@ -140,24 +151,26 @@
       }
       const day = days[dayIdx];
       const tabs = h('div', { class: 'cc-book-tabs', role: 'tablist' }, days.map((d, i) => {
-        const n = slots.filter((s) => ui.dayKey(s.start) === d.key).length;
+        const n = slots.filter((s) => ui.dayKey(s.start) === d.key && clear(s)).length;
         const b = h('button', { type: 'button', role: 'tab', class: 'cc-book-tab' + (i === dayIdx ? ' cc-selected' : ''), 'aria-selected': String(i === dayIdx) }, `${d.label} · ${n}`);
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); dayIdx = i; draw(); });
         return b;
       }));
-      const grid = ui.dayGrid({ days: [day], items: agenda, slots, drop: true, selectedSlotId: selectedId, onPick: (s) => { selectedId = s.id; draw(); onPick(s); } });
+      const grid = ui.dayGrid({ days: [day], items: agenda, slots, busy, drop: true, selectedSlotId: selectedId, onPick: (s) => { selectedId = s.id; draw(); onPick(s); } });
       wrap.replaceChildren(
         h('div', { class: 'cc-book-head' },
           h('span', null, 'Pick a time you’re both free'),
           h('span', { class: 'cc-legend' },
             h('span', { class: 'cc-legend-swatch cc-grid-slot' }), 'free for both ',
+            ...(busy && busy.size ? [h('span', { class: 'cc-legend-swatch cc-grid-slot cc-grid-theirs' }), 'they’re in a session '] : []),
             h('span', { class: 'cc-legend-swatch cc-grid-meeting' }), 'your meetings ',
             h('span', { class: 'cc-legend-swatch cc-grid-session' }), 'your sessions')),
         tabs,
         h('div', { class: 'cc-book-scroll' }, grid));
       requestAnimationFrame(() => {
         const sc = wrap.querySelector('.cc-book-scroll');
-        const target = wrap.querySelector('.cc-grid-slot.cc-selected:not(.cc-legend-swatch)') || wrap.querySelector('.cc-grid-col .cc-grid-slot');
+        const target = wrap.querySelector('.cc-grid-slot.cc-selected:not(.cc-legend-swatch)')
+          || wrap.querySelector('.cc-grid-col .cc-grid-slot:not(.cc-grid-theirs)') || wrap.querySelector('.cc-grid-col .cc-grid-slot');
         if (sc && target) sc.scrollTop = Math.max(0, target.offsetTop - 80);
       });
     };
@@ -176,7 +189,10 @@
     const radioName = 'cc-place-' + Math.random().toString(36).slice(2);
     (async () => {
       try {
-        const [slots, agenda] = await Promise.all([CC.data.mutualSlots([person.id]), CC.data.agenda()]);
+        const [{ slots, busy }, agenda] = await Promise.all([
+          CC.data.mutualSlots([person.id]).then(async (slots) => ({ slots, busy: await loadBusy(slots, [person.id]) })),
+          CC.data.agenda(),
+        ]);
         let chosen = null;
         const details = h('div', { class: 'cc-p-bookdetails' });
         const showDetails = async (slot) => {
@@ -215,13 +231,16 @@
           if (!places.length) send.disabled = true;
           details.replaceChildren(
             h('div', { class: 'cc-p-label' }, `${ui.day(slot.start)} · ${ui.range(slot.start, slot.end)}`),
+            // Swapcard's own modal says this after you pick; the side panel has to say it itself.
+            ...(busy && busy.get(slot.id) ? [h('div', { class: 'cc-muted cc-small' },
+              `${person.firstName ? person.firstName + ' is' : 'They’re'} registered for ${[...new Set(busy.get(slot.id).map((t) => `“${t.title}”`))].join(' and ')} at this time. You can still send the request.`)] : []),
             places.length ? placeList : h('div', { class: 'cc-empty' }, 'No meeting spot is free at that time. Pick another time.'),
             ...(desc ? [desc] : []),
             msg,
             ...(opts.note ? [h('div', { class: 'cc-muted cc-small' }, opts.note)] : []),
             h('div', { class: 'cc-row' }, send, ui.button('Cancel', { variant: 'ghost', onClick: async () => onClose && onClose() })));
         };
-        box.replaceChildren(picker({ slots, agenda, onPick: showDetails }), details);
+        box.replaceChildren(picker({ slots, agenda, busy, onPick: showDetails }), details);
       } catch (e) {
         CC.warn('booking panel', e);
         box.replaceChildren(h('div', { class: 'cc-empty' }, 'Couldn’t load free times: ' + (e.message || e)));
@@ -245,10 +264,14 @@
       if (!group || !group.parentElement || dlg.querySelector('.cc-book')) return;
       const holder = h('div', { class: 'cc-book' }, h('div', { class: 'cc-muted cc-small' }, 'Loading your calendar…'));
       group.parentElement.insertBefore(holder, group);
-      const [{ slots }, agenda] = await Promise.all([loadSlots(), CC.data.agenda()]);
+      const [{ slots, busy }, agenda] = await Promise.all([
+        loadSlots().then(async (r) => ({ slots: r.slots, busy: await loadBusy(r.slots, r.peopleIds) })),
+        CC.data.agenda(),
+      ]);
       const view = picker({
         slots,
         agenda,
+        busy,
         onPick: async (s) => {
           view.classList.add('cc-picking');
           const ok = await clickTheirSlot(s, slots);

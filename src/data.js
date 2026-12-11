@@ -482,6 +482,29 @@
       return r.event.availableMeetingSlots.nodes.map((s) => ({ id: s.id, start: new Date(s.starts), end: new Date(s.ends) }));
     },
 
+    // What the other people already have on at each slot: Map(slotId -> [{ personId, title }]),
+    // with no entry for a slot that is clear. Swapcard's slot list only knows about 1:1s, so a
+    // "free" slot can sit on a session they registered for. This is the check Swapcard's Meet
+    // modal runs after you pick a time (ParticipantAgendaConflictsQuery), asked for every slot in
+    // one request. The ids are written into the text because the input type's name isn't known.
+    async slotConflicts(slotIds, personIds) {
+      const out = new Map();
+      const people = (personIds || []).filter(Boolean);
+      if (!slotIds.length || !people.length) return out;
+      const field = (id, i) => `s${i}: Core_participantAgendaConflicts(input: { slotId: ${JSON.stringify(id)}, participantIds: ${JSON.stringify(people)} }) {
+        participantId conflicts { __typename ... on Core_Planning { id title } }
+      }`;
+      for (let at = 0; at < slotIds.length; at += 40) {
+        const chunk = slotIds.slice(at, at + 40);
+        const r = await CC.query(`query CalmerCardSlotConflicts { ${chunk.map(field).join('\n')} }`);
+        chunk.forEach((id, i) => {
+          const hits = (r['s' + i] || []).flatMap((p) => (p.conflicts || []).map((c) => ({ personId: p.participantId, title: c.title || 'something on their schedule' })));
+          if (hits.length) out.set(id, hits);
+        });
+      }
+      return out;
+    },
+
     // Attendees matching a name: [{ personId, name, photoUrl, sub }], yourself left out.
     async searchPeople(search) {
       const ev = await data.event();

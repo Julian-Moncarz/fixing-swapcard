@@ -509,6 +509,11 @@ html.cc-page-messages [data-cc-col="wrap"] > [data-cc-col="aside"].cc-has-side-p
   background: repeating-linear-gradient(135deg, var(--cc-tertiary-container) 0 6px, #f4f6fa 6px 12px);
   border-style: dashed;
 }
+/* The other person has a session then: still bookable, but no longer looks free. */
+.cc-grid-slot.cc-grid-theirs {
+  background: var(--cc-bg); color: var(--cc-text-muted); border: 1px dashed var(--cc-text-muted);
+}
+.cc-grid-slot.cc-grid-theirs:hover, .cc-grid-slot.cc-grid-theirs:focus-visible { background: var(--cc-tertiary); color: #fff; }
 .cc-clash-note { font-weight: 400; opacity: .8; }
 .cc-grid-slot.cc-selected { background: var(--cc-primary); color: var(--cc-on-primary); border-color: var(--cc-primary); }
 .cc-legend-swatch.cc-grid-slot, .cc-legend-swatch.cc-grid-meeting, .cc-legend-swatch.cc-grid-session { left: auto; right: auto; }
