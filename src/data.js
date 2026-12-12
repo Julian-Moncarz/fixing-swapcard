@@ -193,6 +193,14 @@
   };
 
   const M = {
+    // Swapcard's own CreateChannel (chat API). For two people it returns the chat they already
+    // share, or makes an empty one. The other person sees nothing until a message is sent.
+    directChannel: `mutation CalmerCardDirectChannel($selfUserId: String!, $userIds: [String!]!, $externalLinks: [ExternalLinkInput!], $communityId: String!) {
+      createChannel(asUserId: $selfUserId, inviteUsersIds: $userIds, distinct: false,
+        channel: { isPrivate: true, externalLinks: $externalLinks, communityId: $communityId }) {
+        id channel { id }
+      }
+    }`,
     bookmark: `mutation CalmerCardBookmark($id: ID!, $eventId: ID!) {
       planning: Core_bookmarkPlanning(id: $id, eventId: $eventId) {
         id withEvent(eventId: $eventId) { bookmark { isBookmarked canBookmark } }
@@ -426,6 +434,19 @@
       if (booked) return booked.channelId;
       const asked = reqs.find((r) => r.isMeeting && !r.declined && r.personId === personId && r.meeting && r.meeting.channelId);
       return asked ? asked.meeting.channelId : null;
+    },
+    // Your direct chat with a connection, the one Swapcard's "Talk to …" box on their profile
+    // uses. Same call as Swapcard's Message button makes once the profile page has loaded.
+    async directChannel(personId) {
+      const [ev, p] = await Promise.all([data.event(), data.person(personId)]);
+      const them = p && (p.userId || (p.userInfo && p.userInfo.id));
+      if (!ev || !ev.me || !ev.me.userId || !ev.communityId || !them) return null;
+      const r = await CC.mutate(M.directChannel, {
+        selfUserId: ev.me.userId, userIds: [them],
+        externalLinks: [{ id: ev.id, type: 'EVENT' }], communityId: ev.communityId,
+      }, { client: 'chat' });
+      const ch = r && r.createChannel && r.createChannel.channel;
+      return (ch && ch.id) || null;
     },
     // Declined ones (by you or by them), so those people stay findable in the Inbox.
     declinedRequests() { return data.requestsWithStatus('DECLINED'); },

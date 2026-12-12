@@ -502,9 +502,11 @@
     }
   };
 
-  // Open Swapcard's own chat with a person. Works before any message exists.
-  // A connection: their profile page with ?openConnection=true (what Swapcard's Message button
-  // does). Not connected but sharing a meeting or meeting request: that meeting's chat.
+  // Open Swapcard's own chat with a person, in the Inbox. Works before any message exists.
+  // A connection: the direct chat Swapcard's Message button would open on their profile page
+  // (?openConnection=true), fetched here so you land in the conversation in one click. Not
+  // connected but sharing a meeting or meeting request: that meeting's chat. If neither can be
+  // found, fall back to the profile page, as Swapcard does.
   const message = async (personId) => {
     close();
     const slug = CC.route().slug;
@@ -512,7 +514,9 @@
     try {
       const p = await CC.data.person(personId);
       const connected = p && p.userInfo && /^CONNECTED/.test(p.userInfo.connectionStatus || '');
-      const channelId = connected ? null : await CC.data.meetingChannel(personId);
+      const channelId = connected
+        ? await CC.data.directChannel(personId).catch((e) => { CC.warn('direct chat', e); return null; })
+        : await CC.data.meetingChannel(personId);
       if (channelId) {
         const ev = await CC.data.event();
         url = `/event/${slug}/messages/channel/${channelId}?chatUserId=${encodeURIComponent((ev && ev.me && ev.me.userId) || '')}`;

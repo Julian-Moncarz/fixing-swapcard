@@ -91,7 +91,7 @@ Persisted-query hashes as of 2026-10-15 (perishable). We prefer our own query te
 - **Pending connections:** `Core_listEventPeople(eventId, filters: [{hasRequestSent: true}, {hasRequestReceived: true}])`.
 - **Request status filters:** `Core_requests(filters: {shouldRequestStatusIn: ACCEPTED | DECLINED | PENDING})` all work.
 - **Meeting description:** `Core_MeetingRequestReceived/Sent.meeting.description` is separate from the request's `message`, and often the only text filled in.
-- **Swapcard's Message button** = `router.push('/event/<slug>/person/<id>?openConnection=true')`. The profile page then shows a "Talk to …" chat box, even with no messages yet. That's the only way we know to start a chat.
+- **Swapcard's Message button** = `router.push('/event/<slug>/person/<id>?openConnection=true')`. The profile page then shows a "Talk to …" chat box, even with no messages yet. Once the page has loaded it finds the chat with the chat API's `CreateChannel` mutation: `createChannel(asUserId: <my userId>, inviteUsersIds: [<their userId>], distinct: false, channel: { isPrivate: true, externalLinks: [{ id: <eventId>, type: EVENT }], communityId })` → `{ channel { id } }`. For two people it returns the chat they already share (checked 2026-12-10 against an existing conversation), or makes an empty one that the other person doesn't see. `data.directChannel` makes the same call, so our Message button goes straight to `/messages/channel/<id>`. `channelsUsers(hideEmptyChat: false)` still leaves empty chats out, so the list can't be used to find one.
 - **Introspection** (`__type`) returns HTTP 500; find shapes in the bundle (skill `/find-swapcard-api`).
 
 ## 5. Cruft
